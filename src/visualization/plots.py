@@ -1,0 +1,330 @@
+"""Reusable Matplotlib/Seaborn report charts and interactive Plotly figures."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import seaborn as sns
+from statsmodels.graphics.tsaplots import plot_acf, plot_pacf
+
+sns.set_theme(style="whitegrid", palette="deep")
+
+
+def save_daily_trend_plot(daily_sales: pd.DataFrame, out_path: Path) -> Path:
+    """Save daily total sales with 7-day and 30-day rolling averages."""
+    df = daily_sales.sort_values("date").copy()
+    df["roll_7"] = df["total_sales"].rolling(7, min_periods=1).mean()
+    df["roll_30"] = df["total_sales"].rolling(30, min_periods=1).mean()
+
+    fig, ax = plt.subplots(figsize=(13, 5))
+    ax.plot(df["date"], df["total_sales"], alpha=0.35, linewidth=0.9, label="Daily Total Sales")
+    ax.plot(df["date"], df["roll_7"], linewidth=1.6, label="7-Day Rolling Mean")
+    ax.plot(df["date"], df["roll_30"], linewidth=2.2, color="#d62728", label="30-Day Rolling Mean")
+    ax.set_title("Historical Total Daily Sales Across All Stores (2013–2017)")
+    ax.set_xlabel("Date")
+    ax.set_ylabel("Total Sales")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    return out_path
+
+
+def save_monthly_yearly_plot(
+    monthly_df: pd.DataFrame,
+    yearly_df: pd.DataFrame,
+    dow_df: pd.DataFrame,
+    out_path: Path,
+) -> Path:
+    """Save a 3-panel temporal breakdown (yearly, monthly, and day-of-week)."""
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
+
+    sns.barplot(data=yearly_df, x="year", y="mean_daily_sales", ax=axes[0], color="#1f77b4")
+    axes[0].set_title("Mean Daily Sales by Year")
+    axes[0].set_xlabel("Year")
+    axes[0].set_ylabel("Mean Daily Sales")
+
+    sns.barplot(data=monthly_df, x="month", y="mean_daily_sales", ax=axes[1], color="#2ca02c")
+    axes[1].set_title("Mean Daily Sales by Month")
+    axes[1].set_xlabel("Month")
+    axes[1].set_ylabel("Mean Daily Sales")
+
+    sns.barplot(data=dow_df, x="day_name", y="mean_daily_sales", ax=axes[2], color="#ff7f0e")
+    axes[2].set_title("Mean Daily Sales by Day of Week")
+    axes[2].set_xlabel("Day of Week")
+    axes[2].set_ylabel("Mean Daily Sales")
+    axes[2].tick_params(axis="x", rotation=30)
+
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    return out_path
+
+
+def save_decomposition_plot(decomp_df: pd.DataFrame, out_path: Path) -> Path:
+    """Save additive seasonal decomposition components (observed, trend, seasonal, resid)."""
+    fig, axes = plt.subplots(4, 1, figsize=(13, 9), sharex=True)
+    components = [
+        ("observed", "Observed Daily Sales"),
+        ("trend", "Trend Component"),
+        ("seasonal", "Weekly Seasonal Component (Period=7)"),
+        ("resid", "Residual Component"),
+    ]
+    for ax, (col, title) in zip(axes, components):
+        ax.plot(decomp_df["date"], decomp_df[col], linewidth=1.0)
+        ax.set_title(title)
+        ax.set_ylabel("Sales")
+    axes[-1].set_xlabel("Date")
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    return out_path
+
+
+def save_acf_pacf_plot(series: pd.Series, out_path: Path, lags: int = 35) -> Path:
+    """Save ACF and PACF plots for autocorrelation inspection."""
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
+    plot_acf(series.dropna(), lags=lags, ax=axes[0])
+    axes[0].set_title("Autocorrelation (ACF)")
+    plot_pacf(series.dropna(), lags=lags, ax=axes[1], method="ywm")
+    axes[1].set_title("Partial Autocorrelation (PACF)")
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    return out_path
+
+
+def save_product_and_regional_plots(
+    product_df: pd.DataFrame,
+    state_df: pd.DataFrame,
+    store_df: pd.DataFrame,
+    out_path: Path,
+) -> Path:
+    """Save top product families, top states, and top stores bar charts."""
+    fig, axes = plt.subplots(1, 3, figsize=(18, 5.5))
+
+    top_prod = product_df.head(12).sort_values("total_sales")
+    axes[0].barh(top_prod["family"], top_prod["total_sales"], color="#1f77b4")
+    axes[0].set_title("Top 12 Product Families by Total Sales")
+    axes[0].set_xlabel("Total Sales")
+
+    top_states = state_df.head(12).sort_values("total_sales")
+    axes[1].barh(top_states["state"], top_states["total_sales"], color="#2ca02c")
+    axes[1].set_title("Top 12 States by Total Sales")
+    axes[1].set_xlabel("Total Sales")
+
+    top_stores = store_df.head(12).copy()
+    top_stores["label"] = "Store " + top_stores["store_nbr"].astype(str) + " (" + top_stores["city"] + ")"
+    top_stores = top_stores.sort_values("total_sales")
+    axes[2].barh(top_stores["label"], top_stores["total_sales"], color="#9467bd")
+    axes[2].set_title("Top 12 Stores by Total Sales")
+    axes[2].set_xlabel("Total Sales")
+
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    return out_path
+
+
+def save_promotion_holiday_plots(
+    daily_sales: pd.DataFrame,
+    holiday_impact_df: pd.DataFrame,
+    out_path: Path,
+) -> Path:
+    """Save promotion scatter/trend and holiday impact bar plots."""
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.8))
+
+    open_days = daily_sales.loc[daily_sales["is_closed_day"] == 0]
+    axes[0].scatter(
+        open_days["total_onpromotion"],
+        open_days["total_sales"],
+        alpha=0.35,
+        s=15,
+        color="#1f77b4",
+    )
+    axes[0].set_title("Daily Total Promotions vs. Daily Total Sales")
+    axes[0].set_xlabel("Total Items on Promotion")
+    axes[0].set_ylabel("Total Sales")
+
+    sns.barplot(
+        data=holiday_impact_df,
+        x="category",
+        y="mean_daily_sales",
+        ax=axes[1],
+        color="#ff7f0e",
+    )
+    axes[1].set_title("Mean Daily Sales by Calendar Day Type (Open Days)")
+    axes[1].set_xlabel("Day Category")
+    axes[1].set_ylabel("Mean Daily Sales")
+    axes[1].tick_params(axis="x", rotation=20)
+
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    return out_path
+
+
+# ---------------------------------------------------------------------------
+# Interactive Plotly charts shared with the Streamlit dashboard
+# ---------------------------------------------------------------------------
+
+
+def plotly_historical_sales(daily_sales: pd.DataFrame, show_rolling: bool = True) -> go.Figure:
+    """Create an interactive Plotly line chart of historical daily sales."""
+    df = daily_sales.sort_values("date").copy()
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=df["date"],
+            y=df["total_sales"],
+            mode="lines",
+            name="Historical Daily Sales",
+            line=dict(color="#4c78a8", width=1.4),
+            opacity=0.65 if show_rolling else 0.9,
+        )
+    )
+    if show_rolling:
+        fig.add_trace(
+            go.Scatter(
+                x=df["date"],
+                y=df["total_sales"].rolling(30, min_periods=1).mean(),
+                mode="lines",
+                name="30-Day Moving Average",
+                line=dict(color="#e45756", width=2.4),
+            )
+        )
+    fig.update_layout(
+        title="Historical Total Daily Sales (Observed)",
+        xaxis_title="Date",
+        yaxis_title="Total Sales",
+        hovermode="x unified",
+        template="plotly_white",
+    )
+    return fig
+
+
+def plotly_monthly_seasonality(monthly_df: pd.DataFrame) -> go.Figure:
+    """Create an interactive bar chart of average daily sales by month."""
+    fig = px.bar(
+        monthly_df,
+        x="month_name",
+        y="mean_daily_sales",
+        text_auto=".3s",
+        title="Average Daily Sales by Month (Seasonality)",
+        labels={"month_name": "Month", "mean_daily_sales": "Mean Daily Sales"},
+        template="plotly_white",
+    )
+    fig.update_traces(marker_color="#2b8cbe")
+    return fig
+
+
+def plotly_top_families(product_df: pd.DataFrame, top_n: int = 12) -> go.Figure:
+    """Create an interactive horizontal bar chart of top product families."""
+    subset = product_df.head(top_n).sort_values("total_sales")
+    fig = px.bar(
+        subset,
+        x="total_sales",
+        y="family",
+        orientation="h",
+        title=f"Top {top_n} Product Families by Total Sales",
+        labels={"total_sales": "Total Sales", "family": "Product Family"},
+        template="plotly_white",
+    )
+    fig.update_traces(marker_color="#1b9e77")
+    return fig
+
+
+def plotly_regional_sales(region_df: pd.DataFrame, group_col: str = "state") -> go.Figure:
+    """Create an interactive bar chart of sales by state or city."""
+    subset = region_df.head(15).sort_values("total_sales")
+    fig = px.bar(
+        subset,
+        x="total_sales",
+        y=group_col,
+        orientation="h",
+        title=f"Top {len(subset)} {group_col.title()}s by Total Sales",
+        labels={"total_sales": "Total Sales", group_col: group_col.title()},
+        template="plotly_white",
+    )
+    fig.update_traces(marker_color="#7570b3")
+    return fig
+
+
+def plotly_forecast_comparison(
+    history_df: pd.DataFrame,
+    forecast_df: pd.DataFrame,
+    model_name: str,
+) -> go.Figure:
+    """Plot historical sales distinctly from model-generated future forecasts."""
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=history_df["date"],
+            y=history_df["total_sales"],
+            mode="lines",
+            name="Historical Observed Sales",
+            line=dict(color="#2c3e50", width=2),
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=forecast_df["date"],
+            y=forecast_df["predicted_sales"],
+            mode="lines+markers",
+            name=f"{model_name} Forecast (Model-Generated)",
+            line=dict(color="#e67e22", width=2.5, dash="dash"),
+        )
+    )
+    if "lower_ci" in forecast_df.columns and "upper_ci" in forecast_df.columns:
+        valid_ci = forecast_df.dropna(subset=["lower_ci", "upper_ci"])
+        if not valid_ci.empty:
+            fig.add_trace(
+                go.Scatter(
+                    x=pd.concat([valid_ci["date"], valid_ci["date"][::-1]]),
+                    y=pd.concat([valid_ci["upper_ci"], valid_ci["lower_ci"][::-1]]),
+                    fill="toself",
+                    fillcolor="rgba(230, 126, 34, 0.18)",
+                    line=dict(color="rgba(255,255,255,0)"),
+                    hoverinfo="skip",
+                    showlegend=True,
+                    name="95% Confidence Interval",
+                )
+            )
+
+    fig.update_layout(
+        title=f"Historical Sales vs. {model_name} Forecast",
+        xaxis_title="Date",
+        yaxis_title="Total Daily Sales",
+        hovermode="x unified",
+        template="plotly_white",
+    )
+    return fig
+
+
+def plotly_model_metrics(comparison_df: pd.DataFrame) -> go.Figure:
+    """Create a grouped bar chart comparing MAE and RMSE across models."""
+    melted = comparison_df.melt(
+        id_vars=["model"],
+        value_vars=["mae", "rmse"],
+        var_name="metric",
+        value_name="error",
+    )
+    melted["metric"] = melted["metric"].str.upper()
+    fig = px.bar(
+        melted,
+        x="model",
+        y="error",
+        color="metric",
+        barmode="group",
+        text_auto=".2s",
+        title="Model Test Error Comparison (Lower is Better)",
+        labels={"model": "Model", "error": "Error", "metric": "Metric"},
+        template="plotly_white",
+    )
+    return fig
