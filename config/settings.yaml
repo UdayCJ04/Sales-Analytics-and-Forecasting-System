@@ -1,0 +1,27 @@
+# Project configuration using relative paths from the repository root.
+
+project:
+  name: "Sales Forecasting & Analytics System"
+  random_state: 42
+
+paths:
+  raw_data_dir: "data/raw"
+  processed_data_dir: "data/processed"
+  models_dir: "models"
+  reports_dir: "reports"
+  figures_dir: "reports/figures"
+
+dataset:
+  files:
+    train: "train.csv"
+    test: "test.csv"
+    stores: "stores.csv"
+    oil: "oil.csv"
+    holidays: "holidays_events.csv"
+    transactions: "transactions.csv"
+  date_column: "date"
+  target_column: "sales"
+
+forecasting:
+  horizons_days: [30, 60, 90]
+  seasonal_period: 7
