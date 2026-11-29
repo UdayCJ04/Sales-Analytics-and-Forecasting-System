@@ -328,3 +328,64 @@ def plotly_model_metrics(comparison_df: pd.DataFrame) -> go.Figure:
         template="plotly_white",
     )
     return fig
+
+
+def plotly_generic_trend(
+    trend_df: pd.DataFrame,
+    metric_label: str,
+    rolling_label: str,
+    frequency_label: str,
+    show_rolling: bool = True,
+) -> go.Figure:
+    """Create an interactive trend chart labeled with the user's metric and frequency."""
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=trend_df["date"],
+            y=trend_df["total_sales"],
+            mode="lines+markers" if len(trend_df) <= 60 else "lines",
+            name=f"Observed {metric_label}",
+            line=dict(color="#4c78a8", width=1.8),
+            opacity=0.7 if show_rolling else 0.95,
+        )
+    )
+    if show_rolling and "rolling_avg" in trend_df.columns and len(trend_df) >= 2:
+        fig.add_trace(
+            go.Scatter(
+                x=trend_df["date"],
+                y=trend_df["rolling_avg"],
+                mode="lines",
+                name=rolling_label,
+                line=dict(color="#e45756", width=2.4),
+            )
+        )
+    fig.update_layout(
+        title=f"{frequency_label} {metric_label} Trend (Observed)",
+        xaxis_title="Date",
+        yaxis_title=metric_label,
+        hovermode="x unified",
+        template="plotly_white",
+    )
+    return fig
+
+
+def plotly_generic_dimension_bar(
+    dim_df: pd.DataFrame,
+    dim_col: str,
+    metric_label: str,
+    top_n: int = 15,
+) -> go.Figure:
+    """Create a horizontal bar chart for category or store breakdown using metric_label."""
+    subset = dim_df.head(top_n).sort_values("total_value")
+    title_dim = "Category" if dim_col == "category" else "Store / Location"
+    fig = px.bar(
+        subset,
+        x="total_value",
+        y=dim_col,
+        orientation="h",
+        title=f"Top {len(subset)} {title_dim}s by {metric_label}",
+        labels={"total_value": metric_label, dim_col: title_dim},
+        template="plotly_white",
+    )
+    fig.update_traces(marker_color="#1b9e77" if dim_col == "category" else "#7570b3")
+    return fig

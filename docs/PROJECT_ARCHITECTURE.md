@@ -52,6 +52,9 @@ data/processed/
 | [xgboost_model.py](file:///c:/Users/udayj/Documents/Project/src/models/xgboost_model.py) | Chronologically validated `XGBRegressor` with early stopping and zero-leakage recursive multi-step forecasting (`predict_recursive`). |
 | [metrics.py](file:///c:/Users/udayj/Documents/Project/src/evaluation/metrics.py) | Chronological splitting (`chronological_split`) and `MAE`, `RMSE`, zero-safe `MAPE` metrics. |
 | [evaluate_models.py](file:///c:/Users/udayj/Documents/Project/src/evaluation/evaluate_models.py) | Runs 90-day holdout evaluation across 30/60/90-day horizons, saves comparison outputs, and refits final models on full history for 90-day future forecasts. |
-| [app.py](file:///c:/Users/udayj/Documents/Project/dashboard/app.py) | 5-page Streamlit dashboard (Overview, Sales Analysis, Forecasting, Model Comparison, Business Insights). |
-| [tests/](file:///c:/Users/udayj/Documents/Project/tests) | Automated `pytest` suite covering structure, preprocessing, EDA/plots, leakage prevention, ARIMA/SARIMA, XGBoost, evaluation, and Streamlit `AppTest`. |
+| [app.py](file:///c:/Users/udayj/Documents/Project/dashboard/app.py) | Dual-mode Streamlit entrypoint switching cleanly between the 5-page Kaggle Demo and Milestone 1 Generic CSV Upload mode. |
+| [generic_mode.py](file:///c:/Users/udayj/Documents/Project/dashboard/generic_mode.py) | Streamlit UI workflow for user CSV upload, column mapping, validation diagnostics, and isolated generic analytics. |
+| [generic_ingestion.py](file:///c:/Users/udayj/Documents/Project/src/data/generic_ingestion.py) | Encoding-safe CSV reader, non-destructive validation, frequency/gap detection, and standardized internal schema (`date`, `total_sales`, optional `category`/`store`). |
+| [generic_analytics.py](file:///c:/Users/udayj/Documents/Project/src/analysis/generic_analytics.py) | KPIs, adaptive trends, conditional seasonality, category/store breakdowns, and metric-labeled insights for arbitrary datasets. |
+| [tests/](file:///c:/Users/udayj/Documents/Project/tests) | Automated `pytest` suite covering Kaggle modules, generic ingestion, isolation, analytics, and Streamlit `AppTest` across both modes. |
 | [docs/learning-notes/](file:///c:/Users/udayj/Documents/Project/docs/learning-notes) | Stage-by-stage reverse-engineering notes (`stage-2.md` through `stage-10.md`). |

@@ -16,6 +16,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from dashboard.generic_mode import render_generic_upload_mode
 from src.analysis.eda import (
     compute_holiday_impact,
     compute_product_summary,
@@ -395,19 +396,38 @@ def main() -> None:
     st.title("Sales Forecasting & Analytics System")
 
     with st.sidebar:
-        st.header("Navigation")
-        page = st.radio(
-            "Go to Page",
-            options=[
-                "Overview",
-                "Sales Analysis",
-                "Forecasting",
-                "Model Comparison",
-                "Business Insights",
-            ],
+        st.header("Workspace Mode")
+        workspace_mode = st.segmented_control(
+            "Select dataset source",
+            options=["Kaggle Demo", "Upload Your CSV"],
+            default="Kaggle Demo",
+            key="workspace_mode",
         )
+        if workspace_mode is None:
+            workspace_mode = "Kaggle Demo"
+
         st.markdown("---")
-        st.caption("Corporación Favorita Retail Analytics | Stages 1–10")
+        if workspace_mode == "Kaggle Demo":
+            st.header("Navigation")
+            page = st.radio(
+                "Go to Page",
+                options=[
+                    "Overview",
+                    "Sales Analysis",
+                    "Forecasting",
+                    "Model Comparison",
+                    "Business Insights",
+                ],
+            )
+            st.markdown("---")
+            st.caption("Corporación Favorita Retail Analytics | Stages 1–10")
+        else:
+            page = None
+            st.caption("Milestone 1: Isolated User CSV Ingestion & Analytics")
+
+    if workspace_mode == "Upload Your CSV":
+        render_generic_upload_mode()
+        return
 
     try:
         with st.spinner("Loading preprocessed data and model artifacts..."):
