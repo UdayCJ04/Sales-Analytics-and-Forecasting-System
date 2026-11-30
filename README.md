@@ -1,14 +1,92 @@
 # Sales Forecasting & Analytics System
 
-A modular, end-to-end retail sales analytics and forecasting application built on the Kaggle **Store Sales - Time Series Forecasting** dataset (Corporación Favorita, Ecuador).
+An end-to-end, dual-mode retail analytics and time-series forecasting application built with Python, Statsmodels, XGBoost, Plotly, and Streamlit.
 
 ---
 
-## Key Highlights & Findings
+## 1. Problem Statement
 
-* **Dataset Scale:** `3,000,888` historical records (`2013-01-01` to `2017-08-15`) across `54` stores and `33` product families, aggregated into a continuous `1,688`-day total daily sales series (`4` closed Christmas days explicitly modeled as `0` sales).
-* **Seasonality & Drivers:** Sunday (`825,218` avg) and Saturday (`772,206` avg) peak strongly over mid-week; **December** (`808,565` avg) is the top month; **GROCERY I** (`32.0%`), **BEVERAGES** (`20.2%`), and **PRODUCE** (`11.4%`) generate `63.6%` of total sales.
-* **Model Comparison (90-Day Chronological Holdout: `2017-05-18` to `2017-08-15`):**
+Retailers and analysts frequently need both:
+1. A reproducible benchmarking pipeline to evaluate statistical and machine learning models on multi-year store-level retail data without data leakage.
+2. A self-service analytics and forecasting workspace where arbitrary sales CSV files can be validated, cleaned transparently, analyzed across categories and locations, and forecasted safely without silent assumptions or misleading metrics.
+
+This project addresses both needs in one unified, modular Streamlit application.
+
+---
+
+## 2. Key Features
+
+* **Dual Operating Modes**
+  * **Kaggle Demo Mode:** Complete 5-page analytics, backtesting, and 30/60/90-day forecasting showcase built on the Kaggle *Store Sales - Time Series Forecasting* dataset (Corporación Favorita, Ecuador).
+  * **Upload Your CSV Mode:** General-purpose, session-isolated ingestion, validation, analytics, adaptive forecasting, and export workflow for user-supplied CSV files.
+* **Strict Data Validation & Smart Column Mapping**
+  * Rejects numeric counters/IDs (e.g., room counts or integer codes) from being misclassified as calendar dates.
+  * Emits explicit **Valid / Warning / Invalid** validation states, warns on binary or low-cardinality targets, distinguishes duplicate `(date, location)` records from legitimate multi-location records, and blocks forecasting on unsuitable datasets.
+* **Advanced Business Analytics**
+  * Readable KPI cards (`K`, `M`, `B` formatting with exact values in tooltips), growth & trend direction, rolling mean and rolling volatility, weekly/monthly/YoY seasonality (only when supported by history), category/location breakdowns with top/bottom contributors, and factual calculation-backed insights.
+* **Adaptive Forecasting, Diagnostics & Export**
+  * Evaluates eligible models (`Naive`, `Seasonal Naive`, `ARIMA`, `SARIMA`, `XGBoost`) using chronological expanding-window or holdout validation (`MAE`, `RMSE`, `WAPE`, zero-safe `MAPE`).
+  * Surfaces forecast reliability tiers (`Strong`, `Limited`, `Insufficient`), residual diagnostics (actual vs. predicted, residuals over time, residual distribution), native 95% prediction intervals (for ARIMA/SARIMA only), and downloadable CSV/Markdown exports.
+
+---
+
+## 3. Application Visuals & Dashboard Pages
+
+* **Kaggle Demo Mode (5 Pages):** *Overview*, *Sales Analysis*, *Forecasting*, *Model Comparison*, and *Business Insights*.
+* **Upload Your CSV Mode:** *Raw Preview*, *Column Mapping*, *Validation & Preparation Controls*, *Trends*, *Seasonality*, *Categories*, *Locations*, *Forecasting & Export*, and *Standardized Data & Log*.
+* Running the local EDA and evaluation scripts generates 7 diagnostic PNG figures under `reports/figures/` (`01_daily_sales_trend.png` through `07_model_test_comparison.png`).
+
+---
+
+## 4. Technology Stack
+
+* **Language:** Python 3.12
+* **Data & Numerics:** `pandas`, `numpy`, `pyarrow`, `pyyaml`
+* **Time Series & ML:** `statsmodels` (`ARIMA`, `SARIMAX`, `seasonal_decompose`, `adfuller`, `kpss`), `xgboost`, `scikit-learn`
+* **Visualization & UI:** `streamlit`, `plotly`, `matplotlib`, `seaborn`
+* **Testing & Notebooks:** `pytest`, `streamlit.testing.v1.AppTest`, `jupyter`, `nbformat`
+
+---
+
+## 5. Architecture Overview
+
+```text
+├── .streamlit/config.toml              # Theme & server upload configuration
+├── config/settings.yaml                # Relative paths and Kaggle forecasting settings
+├── dashboard/
+│   ├── app.py                          # Dual-mode Streamlit entrypoint (Kaggle + Upload)
+│   └── generic_mode.py                 # Isolated CSV upload, analytics, and forecasting UI
+├── src/
+│   ├── data/
+│   │   ├── preprocessing.py            # Kaggle ingestion, cleaning & parquet exports
+│   │   └── generic_ingestion.py        # Generic CSV parsing, mapping, validation & isolation
+│   ├── analysis/
+│   │   ├── eda.py                      # Kaggle exploratory analytics
+│   │   └── generic_analytics.py        # Generic KPIs, growth, seasonality, dimension trends
+│   ├── features/
+│   │   └── feature_engineering.py      # Leak-free shifted lag & rolling features (Kaggle)
+│   ├── models/                         # Kaggle ARIMA, SARIMA & recursive XGBoost models
+│   ├── forecasting/
+│   │   ├── baselines.py                # Naive & Seasonal Naive baselines
+│   │   ├── validation.py               # Suitability, chronological CV, metrics & reliability
+│   │   ├── model_selection.py          # Eligibility rules & generic ARIMA/SARIMA/XGBoost
+│   │   └── forecast_engine.py          # Orchestration, diagnostics & standardized exports
+│   ├── evaluation/                     # Kaggle chronological metrics & model comparison
+│   ├── visualization/plots.py          # Matplotlib/Seaborn figures & interactive Plotly charts
+│   └── utils/                          # Config loader & KPI formatting helpers
+├── docs/                               # Architecture, dataset audit, status & learning notes
+├── notebooks/                          # Exploration, cleaning, EDA & experiment notebooks
+└── tests/                              # Automated pytest suite
+```
+
+---
+
+## 6. Kaggle Demo Mode & Benchmark Results
+
+The Kaggle pipeline operates on `3,000,888` historical rows (`2013-01-01` to `2017-08-15`) across `54` stores and `33` product families, aggregated to a continuous `1,688`-day total daily sales series (`4` closed Dec 25 dates modeled as `0.0` sales).
+
+* **Chronological Split:** Train `2013-01-01`–`2017-02-16` | Validation `2017-02-17`–`2017-05-17` | Holdout Test `2017-05-18`–`2017-08-15` (`90` days)
+* **Observed Kaggle Holdout Metrics:**
 
 | Model | 30d RMSE | 60d RMSE | 90d MAE | 90d RMSE | 90d MAPE |
 | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -16,38 +94,30 @@ A modular, end-to-end retail sales analytics and forecasting application built o
 | **XGBoost (Recursive)** | **90,784.32** | 94,619.67 | 80,472.97 | 94,892.25 | 9.14% |
 | **ARIMA `(7,1,2)`** | 150,628.02 | 156,910.09 | 116,707.54 | 146,390.34 | 13.52% |
 
-*(XGBoost leads at 30-day short-term horizon; SARIMA is most stable at 60- and 90-day horizons.)*
+---
+
+## 7. Generic CSV Workflow (`Upload Your CSV`)
+
+1. **Upload & Preview:** Upload a `.csv` file (up to 100 MB, stored strictly in session memory).
+2. **Column Mapping:** Choose from validated calendar Date columns, prioritized numeric Target columns, optional Category/Location columns, and a custom metric label.
+3. **Validation & Preparation:** Inspect missing/invalid values, duplicates, frequency (`Daily`, `Weekly`, `Monthly`, `Sub-daily`, `Irregular`), and missing periods; choose explicit strategies (defaulting missing periods to **Leave gaps as-is**).
+4. **Analytics:** Explore Trends, Rolling Volatility, Seasonality/YoY, Categories, and Locations.
+5. **Forecasting & Export:** Review dataset suitability, select horizon (in periods) and primary metric (`RMSE`, `MAE`, `WAPE`), inspect validation diagnostics & reliability, and download Forecast CSV, Model Comparison CSV, and Forecast Report (`.md`).
 
 ---
 
-## Directory Structure
+## 8. Forecasting & Evaluation Methodology
 
-```text
-.
-├── config/settings.yaml           # Relative paths and forecasting parameters
-├── data/
-│   ├── raw/                       # Original Kaggle CSVs (unmodified)
-│   └── processed/                 # Cleaned daily series, features, and .parquet aggregates
-├── dashboard/app.py               # 5-page interactive Streamlit dashboard
-├── docs/
-│   ├── PROJECT_ARCHITECTURE.md    # End-to-end architecture and data flow
-│   ├── DATASET_OVERVIEW.md        # Dataset schemas, keys, and target inspection
-│   ├── DATA_QUALITY_REPORT.md     # Missing values, calendar gaps, and anomalies
-│   └── learning-notes/            # Reverse-engineering guides (stage-2..stage-10)
-├── models/                        # Serialized ARIMA, SARIMA, and XGBoost (.joblib)
-├── notebooks/                     # Exploration, cleaning, EDA, and experiment notebooks
-├── reports/
-│   ├── figures/                   # Generated Matplotlib/Seaborn PNG charts
-│   └── *.csv / *.json             # EDA summary, evaluation metrics, and 90-day forecasts
-├── src/                           # Modular Python source packages
-└── tests/                         # Automated pytest suite
-```
+* **Eligibility Gating:** Models are enabled only when history length, variance, frequency, and gap ratio satisfy requirements (e.g., SARIMA requires `>= 3` seasonal cycles for `s in {7, 12}`; XGBoost requires frequency-appropriate lag history; constant, sub-daily, irregular, and `< 8`-period series are blocked or restricted).
+* **Temporal Validation:** Never shuffles time-series data. Uses expanding-window chronological CV (up to 3 folds) on longer series and a single trailing chronological holdout on shorter series (`8–19` periods). All lag/rolling features use `.shift(1)`+ and recursive multi-step prediction.
+* **Metrics:** Computes `MAE`, `RMSE`, `WAPE` (scale-independent, safe on zero actuals when `sum(|y|) > 0`), and `MAPE` (explicitly marked undefined `None` when any actual value is zero or near-zero).
+* **Prediction Intervals:** Populated solely for `ARIMA` and `SARIMA` (native parametric 95% intervals validated for `lower_bound <= predicted_value <= upper_bound`); omitted (`NaN`) for `Naive`, `Seasonal Naive`, and `XGBoost`.
 
 ---
 
-## Setup & Running Instructions
+## 9. Installation, Running & Testing
 
-### 1. Environment Setup (Python 3.12 + `uv`)
+### Installation (Python 3.12)
 
 ```powershell
 uv venv --python 3.12 .venv
@@ -55,11 +125,11 @@ uv venv --python 3.12 .venv
 uv pip install -r requirements.txt
 ```
 
-### 2. Place Raw Kaggle Data
+*(Or with standard Python `venv`: `python -m venv .venv`, activate, then `pip install -r requirements.txt`.)*
 
-Download the CSV files from [Kaggle Store Sales Competition](https://www.kaggle.com/competitions/store-sales-time-series-forecasting/data) and place `train.csv`, `test.csv`, `stores.csv`, `oil.csv`, `holidays_events.csv`, and `transactions.csv` directly in `data/raw/`.
+### Optional: Regenerate Kaggle Pipeline Artifacts
 
-### 3. Run the Full Pipeline
+Place the Kaggle *Store Sales* CSV files (`train.csv`, `test.csv`, `stores.csv`, `oil.csv`, `holidays_events.csv`, `transactions.csv`) in `data/raw/` and run:
 
 ```powershell
 .venv\Scripts\python.exe -m src.data.preprocessing
@@ -68,13 +138,13 @@ Download the CSV files from [Kaggle Store Sales Competition](https://www.kaggle.
 .venv\Scripts\python.exe -m src.evaluation.evaluate_models
 ```
 
-### 4. Launch the Streamlit Dashboard
+### Launch the Streamlit Application
 
 ```powershell
 .venv\Scripts\streamlit.exe run dashboard/app.py
 ```
 
-### 5. Run All Tests
+### Run the Test Suite
 
 ```powershell
 .venv\Scripts\pytest.exe -v
@@ -82,15 +152,22 @@ Download the CSV files from [Kaggle Store Sales Competition](https://www.kaggle.
 
 ---
 
-## Development Stages
+## 10. Streamlit Community Cloud Deployment Notes
 
-- [x] **Stage 1:** Environment inspection & project structure setup
-- [x] **Stage 2:** Dataset acquisition & initial inspection
-- [x] **Stage 3:** Data loading & preprocessing
-- [x] **Stage 4:** Exploratory data analysis
-- [x] **Stage 5:** Feature engineering
-- [x] **Stage 6:** ARIMA & SARIMA forecasting models
-- [x] **Stage 7:** XGBoost forecasting model
-- [x] **Stage 8:** Model evaluation & comparison
-- [x] **Stage 9:** Streamlit dashboard
-- [x] **Stage 10:** End-to-end testing & documentation
+* **Entrypoint:** `dashboard/app.py`
+* **Configuration:** [.streamlit/config.toml](file:///c:/Users/udayj/Documents/Project/.streamlit/config.toml) sets upload limits (`100 MB`), clean light theme defaults, and disables telemetry.
+* **Note on Kaggle Demo in Cloud Deployments:** Large `data/raw/*.csv`, `data/processed/`, `models/*.joblib`, and `reports/` are excluded from Git via [.gitignore](file:///c:/Users/udayj/Documents/Project/.gitignore). In a clean cloud clone without Kaggle artifacts, **`Upload Your CSV`** mode works out of the box, while **`Kaggle Demo`** displays a friendly setup message unless precomputed Kaggle artifacts are bundled or generated.
+
+---
+
+## 11. Known Limitations & Future Improvements
+
+* **Known Limitations:**
+  * Sub-daily (hourly/minute) and irregular-interval datasets are blocked from forecasting until aggregated to regular daily/weekly/monthly periods.
+  * Pure integer date formats without separators (e.g., `20240101`) are treated as numeric rather than dates to prevent misclassifying IDs/counts.
+  * Weekly `SARIMA(s=52)` is excluded for interactive responsiveness (`Seasonal Naive` and `XGBoost` remain available).
+  * Uploaded datasets reside in browser session memory and clear on page refresh.
+* **Future Improvements:**
+  * Optional sub-daily resampling (hourly → daily) during CSV preparation.
+  * Optional per-category or per-location batch forecasting for uploaded datasets.
+  * Exogenous regressor support (promotions/holidays) for generic CSV uploads.

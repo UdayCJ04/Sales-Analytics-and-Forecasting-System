@@ -25,6 +25,7 @@ from src.analysis.eda import (
     compute_temporal_summaries,
 )
 from src.utils.config import load_settings
+from src.utils.formatting import format_exact_value, format_metric_value
 from src.visualization.plots import (
     plotly_forecast_comparison,
     plotly_historical_sales,
@@ -105,10 +106,25 @@ def render_overview_page(data: dict[str, Any]) -> None:
     total_days = len(daily)
 
     col1, col2, col3, col4 = st.columns(4)
-    col1.metric("Total Historical Sales", f"{total_sales:,.0f}")
-    col2.metric("Recorded Store Transactions", f"{total_transactions:,}")
-    col3.metric("Average Daily Sales", f"{mean_daily:,.0f}")
-    col4.metric("Observed Calendar Days", f"{total_days:,}")
+    col1.metric(
+        "Total Historical Sales",
+        format_metric_value(total_sales, "Sales", compact=True),
+        border=True,
+        help=format_exact_value(total_sales, "Sales"),
+    )
+    col2.metric(
+        "Recorded Store Transactions",
+        format_metric_value(total_transactions, "Transactions", compact=True),
+        border=True,
+        help=f"{total_transactions:,}",
+    )
+    col3.metric(
+        "Average Daily Sales",
+        format_metric_value(mean_daily, "Sales", compact=True),
+        border=True,
+        help=format_exact_value(mean_daily, "Sales"),
+    )
+    col4.metric("Observed Calendar Days", f"{total_days:,}", border=True)
 
     st.caption(
         "Source: Historical observations from Kaggle Store Sales (2013-01-01 to 2017-08-15 across 54 stores). "
@@ -118,7 +134,7 @@ def render_overview_page(data: dict[str, Any]) -> None:
     show_ma = st.checkbox("Overlay 30-Day Moving Average", value=True)
     st.plotly_chart(
         plotly_historical_sales(daily, show_rolling=show_ma),
-        use_container_width=True,
+        width="stretch",
     )
 
 
@@ -155,11 +171,11 @@ def render_sales_analysis_page(data: dict[str, Any]) -> None:
     )
 
     with tab_time:
-        st.plotly_chart(plotly_historical_sales(daily_filt, show_rolling=True), use_container_width=True)
+        st.plotly_chart(plotly_historical_sales(daily_filt, show_rolling=True), width="stretch")
         temporal = compute_temporal_summaries(daily_filt)
         col_a, col_b = st.columns(2)
         with col_a:
-            st.plotly_chart(plotly_monthly_seasonality(temporal["monthly"]), use_container_width=True)
+            st.plotly_chart(plotly_monthly_seasonality(temporal["monthly"]), width="stretch")
         with col_b:
             fig_dow = px.bar(
                 temporal["day_of_week"],
@@ -169,13 +185,13 @@ def render_sales_analysis_page(data: dict[str, Any]) -> None:
                 labels={"day_name": "Day", "mean_daily_sales": "Mean Daily Sales"},
                 template="plotly_white",
             )
-            st.plotly_chart(fig_dow, use_container_width=True)
+            st.plotly_chart(fig_dow, width="stretch")
 
     with tab_prod:
         prod_df = compute_product_summary(family_filt)
         top_n = st.slider("Number of Product Families to Display", min_value=5, max_value=33, value=12)
-        st.plotly_chart(plotly_top_families(prod_df, top_n=top_n), use_container_width=True)
-        st.dataframe(prod_df.round(2), use_container_width=True, hide_index=True)
+        st.plotly_chart(plotly_top_families(prod_df, top_n=top_n), width="stretch")
+        st.dataframe(prod_df.round(2), width="stretch", hide_index=True)
 
     with tab_store:
         regional = compute_store_and_regional_summary(store_filt)
@@ -184,7 +200,7 @@ def render_sales_analysis_page(data: dict[str, Any]) -> None:
         with col_r1:
             st.plotly_chart(
                 plotly_regional_sales(regional[f"by_{geo_level}"], group_col=geo_level),
-                use_container_width=True,
+                width="stretch",
             )
         with col_r2:
             fig_type = px.bar(
@@ -196,9 +212,9 @@ def render_sales_analysis_page(data: dict[str, Any]) -> None:
                 labels={"type": "Store Type", "total_sales": "Total Sales"},
                 template="plotly_white",
             )
-            st.plotly_chart(fig_type, use_container_width=True)
+            st.plotly_chart(fig_type, width="stretch")
         st.subheader("Store-Level Ranking")
-        st.dataframe(regional["by_store"].round(2), use_container_width=True, hide_index=True)
+        st.dataframe(regional["by_store"].round(2), width="stretch", hide_index=True)
 
     with tab_promo:
         promo_stats = compute_promotion_impact(daily_filt, family_filt)
@@ -220,7 +236,7 @@ def render_sales_analysis_page(data: dict[str, Any]) -> None:
         )
         col_p1, col_p2 = st.columns(2)
         with col_p1:
-            st.plotly_chart(fig_scatter, use_container_width=True)
+            st.plotly_chart(fig_scatter, width="stretch")
         with col_p2:
             fig_hol = px.bar(
                 holiday_df,
@@ -230,7 +246,7 @@ def render_sales_analysis_page(data: dict[str, Any]) -> None:
                 labels={"category": "Day Type", "mean_daily_sales": "Mean Daily Sales"},
                 template="plotly_white",
             )
-            st.plotly_chart(fig_hol, use_container_width=True)
+            st.plotly_chart(fig_hol, width="stretch")
 
 
 def render_forecasting_page(data: dict[str, Any]) -> None:
@@ -263,7 +279,7 @@ def render_forecasting_page(data: dict[str, Any]) -> None:
 
     st.plotly_chart(
         plotly_forecast_comparison(hist_recent, fc_subset, model_name=selected_model),
-        use_container_width=True,
+        width="stretch",
     )
 
     m1, m2, m3 = st.columns(3)
@@ -285,10 +301,10 @@ def render_forecasting_page(data: dict[str, Any]) -> None:
             title=f"90-Day Holdout Validation: {selected_model}",
             template="plotly_white",
         )
-        st.plotly_chart(fig_bt, use_container_width=True)
+        st.plotly_chart(fig_bt, width="stretch")
 
     st.subheader(f"{selected_model} — Next {horizon} Days Forecast Table")
-    st.dataframe(fc_subset[["date", "predicted_sales", "lower_ci", "upper_ci"]].round(2), use_container_width=True, hide_index=True)
+    st.dataframe(fc_subset[["date", "predicted_sales", "lower_ci", "upper_ci"]].round(2), width="stretch", hide_index=True)
     st.download_button(
         label=f"Download {selected_model} {horizon}-Day Forecast CSV",
         data=fc_subset.to_csv(index=False).encode("utf-8"),
@@ -320,14 +336,14 @@ def render_model_comparison_page(data: dict[str, Any]) -> None:
 
     col1, col2 = st.columns([1.2, 1.0])
     with col1:
-        st.plotly_chart(plotly_model_metrics(comp_90), use_container_width=True)
+        st.plotly_chart(plotly_model_metrics(comp_90), width="stretch")
     with col2:
         st.subheader("90-Day Holdout Metrics")
-        st.dataframe(comp_90[["model", "mae", "rmse", "mape"]], use_container_width=True, hide_index=True)
+        st.dataframe(comp_90[["model", "mae", "rmse", "mape"]], width="stretch", hide_index=True)
         st.subheader("Metrics Across 30 / 60 / 90-Day Horizons")
         st.dataframe(
             comp_horizon[["horizon_days", "model", "mae", "rmse", "mape"]],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -339,7 +355,7 @@ def render_model_comparison_page(data: dict[str, Any]) -> None:
         labels={"value": "Total Daily Sales", "variable": "Series", "date": "Date"},
         template="plotly_white",
     )
-    st.plotly_chart(fig_all, use_container_width=True)
+    st.plotly_chart(fig_all, width="stretch")
 
     with st.expander("Selected Model Parameters & Stationarity Diagnostics"):
         st.json({"selected_orders": eval_summary["selected_orders"], "stationarity_report": eval_summary["stationarity_report"]})
@@ -367,7 +383,7 @@ def render_business_insights_page(data: dict[str, Any]) -> None:
             f"- The top 3 families (`GROCERY I`, `BEVERAGES`, `PRODUCE`) generate **{top3_share:.1f}%** of total sales.\n"
             f"- **Pichincha** (19 stores, led by Store 44 in Quito) accounts for over half of chain-wide volume."
         )
-        st.dataframe(top_fams.round(2), use_container_width=True, hide_index=True)
+        st.dataframe(top_fams.round(2), width="stretch", hide_index=True)
 
     with c2:
         st.subheader("Seasonal & Growth Patterns")
@@ -378,7 +394,7 @@ def render_business_insights_page(data: dict[str, Any]) -> None:
             f"- **Multi-Year Growth:** Mean daily sales expanded from **384,710** (2013) to **855,582** (2017 YTD), "
             "reflecting both same-store growth and 8 store openings."
         )
-        st.dataframe(yearly[["year", "mean_daily_sales", "yoy_mean_growth_pct"]].round(2), use_container_width=True, hide_index=True)
+        st.dataframe(yearly[["year", "mean_daily_sales", "yoy_mean_growth_pct"]].round(2), width="stretch", hide_index=True)
 
     st.subheader("Actionable Recommendations")
     st.markdown(
@@ -420,10 +436,15 @@ def main() -> None:
                 ],
             )
             st.markdown("---")
-            st.caption("Corporación Favorita Retail Analytics | Stages 1–10")
+            st.caption("**Active Mode:** Kaggle Demo")
+            st.caption("**Active Dataset:** Store Sales (Ecuador, 54 stores)")
         else:
             page = None
-            st.caption("Milestone 1: Isolated User CSV Ingestion & Analytics")
+            upload_state = st.session_state.get("generic_upload_state", {})
+            active_file = upload_state.get("filename") or "No file uploaded yet"
+            st.caption("**Active Mode:** Upload Your CSV")
+            st.caption(f"**Active Dataset:** `{active_file}`")
+            st.caption("Available sections: Preview, Mapping, Validation, Trends, Seasonality, Forecasting & Export")
 
     if workspace_mode == "Upload Your CSV":
         render_generic_upload_mode()

@@ -17,7 +17,9 @@ from src.forecasting.model_selection import (
 )
 from src.forecasting.validation import (
     FREQUENCY_CONFIG,
+    ReliabilityAssessment,
     SuitabilityReport,
+    assess_forecast_reliability,
     assess_forecast_suitability,
     build_chronological_cv_splits,
     compute_forecast_metrics,
@@ -28,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class ForecastResult:
-    """Complete output from Milestone 2 forecasting, validation, and model selection."""
+    """Complete output from Milestone 2/3 forecasting, diagnostics, and model selection."""
 
     context_id: str
     filename: str
@@ -39,12 +41,15 @@ class ForecastResult:
     horizon_periods: int
     primary_metric: str
     suitability: SuitabilityReport
+    reliability: ReliabilityAssessment
     eligibility: list[ModelEligibility]
     validation_methodology: str
     comparison_df: pd.DataFrame
     best_model_name: str | None
     forecast_df: pd.DataFrame
     all_forecasts_df: pd.DataFrame
+    validation_predictions_df: pd.DataFrame
+    residual_diagnostics: dict[str, dict[str, Any]]
     report_text: str
 
 
@@ -112,16 +117,49 @@ def _build_standardized_forecast_frame(
     upper: np.ndarray,
     model_name: str,
 ) -> pd.DataFrame:
-    """Create the standardized output schema for forecasts."""
+    """Create and validate the standardized forecast schema and interval bounds."""
+    pred_arr = np.asarray(preds, dtype=float)
+    low_arr = np.asarray(lower, dtype=float)
+    high_arr = np.asarray(upper, dtype=float)
+
+    has_intervals = not (np.all(np.isnan(low_arr)) and np.all(np.isnan(high_arr)))
+    if has_intervals:
+        if np.any(~np.isfinite(low_arr)) or np.any(~np.isfinite(high_arr)):
+            raise ValueError(f"{model_name} produced non-finite prediction interval bounds.")
+        # Guarantee lower_bound <= predicted_value <= upper_bound under numerical rounding
+        low_arr = np.minimum(low_arr, pred_arr)
+        high_arr = np.maximum(high_arr, pred_arr)
+        if np.any(low_arr > high_arr):
+            raise ValueError(f"{model_name} produced invalid prediction intervals where lower > upper.")
+
     return pd.DataFrame(
         {
             "date": pd.to_datetime(future_dates),
-            "predicted_value": np.asarray(preds, dtype=float),
-            "lower_bound": np.asarray(lower, dtype=float),
-            "upper_bound": np.asarray(upper, dtype=float),
+            "predicted_value": pred_arr,
+            "lower_bound": low_arr,
+            "upper_bound": high_arr,
             "model_name": model_name,
         }
     )
+
+
+def _compute_residual_diagnostics(val_df: pd.DataFrame) -> dict[str, Any]:
+    """Compute factual residual summary statistics for an evaluated model."""
+    residuals = val_df["residual"].to_numpy(dtype=float)
+    abs_err = np.abs(residuals)
+    mean_res = float(np.mean(residuals))
+    std_res = float(np.std(residuals, ddof=1)) if len(residuals) > 1 else 0.0
+    med_ae = float(np.median(abs_err))
+    max_ae = float(np.max(abs_err))
+    bias_pct = (mean_res / max(float(np.mean(np.abs(val_df["actual_value"]))), 1e-9)) * 100.0
+    return {
+        "n_validation_points": int(len(residuals)),
+        "mean_residual": round(mean_res, 2),
+        "std_residual": round(std_res, 2),
+        "median_abs_error": round(med_ae, 2),
+        "max_abs_error": round(max_ae, 2),
+        "mean_bias_pct": round(bias_pct, 2),
+    }
 
 
 def _format_summary_report(result: ForecastResult) -> str:
@@ -137,6 +175,7 @@ def _format_summary_report(result: ForecastResult) -> str:
         f"- **Validation Methodology:** {result.validation_methodology}",
         f"- **Primary Selection Metric:** {result.primary_metric.upper()}",
         f"- **Selected Best Model:** {result.best_model_name or 'None'}",
+        f"- **Forecast Reliability:** {result.reliability.tier} — {result.reliability.summary}",
         "",
         "## Model Comparison",
         "",
@@ -195,6 +234,15 @@ def run_generic_forecasting(
                 for e in eligibility
             ]
         )
+        empty_val_preds = pd.DataFrame(
+            columns=["date", "actual_value", "predicted_value", "residual", "abs_error", "fold", "model_name"]
+        )
+        reliability = assess_forecast_reliability(
+            suitability=suitability,
+            comparison_df=empty_comp,
+            best_model_name=None,
+            horizon_periods=horizon,
+        )
         res = ForecastResult(
             context_id=prepared.context_id,
             filename=prepared.filename,
@@ -205,12 +253,15 @@ def run_generic_forecasting(
             horizon_periods=horizon,
             primary_metric=metric_key,
             suitability=suitability,
+            reliability=reliability,
             eligibility=eligibility,
             validation_methodology="Not run (dataset failed suitability checks)",
             comparison_df=empty_comp,
             best_model_name=None,
             forecast_df=pd.DataFrame(columns=["date", "predicted_value", "lower_bound", "upper_bound", "model_name"]),
             all_forecasts_df=pd.DataFrame(columns=["date", "predicted_value", "lower_bound", "upper_bound", "model_name"]),
+            validation_predictions_df=empty_val_preds,
+            residual_diagnostics={},
             report_text="",
         )
         res.report_text = _format_summary_report(res)
@@ -222,6 +273,8 @@ def run_generic_forecasting(
 
     comparison_rows: list[dict[str, Any]] = []
     successful_models: list[str] = []
+    val_pred_frames: list[pd.DataFrame] = []
+    residual_diagnostics: dict[str, dict[str, Any]] = {}
 
     for item in eligibility:
         if not item.eligible:
@@ -241,10 +294,11 @@ def run_generic_forecasting(
 
         fold_actuals: list[np.ndarray] = []
         fold_preds: list[np.ndarray] = []
+        model_fold_frames: list[pd.DataFrame] = []
         failure_msg: str | None = None
         folds_done = 0
 
-        for train_end, val_end in splits:
+        for fold_idx, (train_end, val_end) in enumerate(splits, start=1):
             train_fold = series_df.iloc[:train_end].copy()
             val_fold = series_df.iloc[train_end:val_end].copy()
             val_dates = pd.DatetimeIndex(val_fold["date"])
@@ -255,8 +309,23 @@ def run_generic_forecasting(
                 )
                 if len(preds) != len(val_fold) or not np.all(np.isfinite(preds)):
                     raise ValueError("Model produced invalid or mismatched prediction length.")
-                fold_actuals.append(val_fold["total_sales"].to_numpy(dtype=float))
+                actual_arr = val_fold["total_sales"].to_numpy(dtype=float)
+                fold_actuals.append(actual_arr)
                 fold_preds.append(preds)
+                res_arr = actual_arr - preds
+                model_fold_frames.append(
+                    pd.DataFrame(
+                        {
+                            "date": val_dates,
+                            "actual_value": actual_arr,
+                            "predicted_value": preds,
+                            "residual": res_arr,
+                            "abs_error": np.abs(res_arr),
+                            "fold": fold_idx,
+                            "model_name": item.model_name,
+                        }
+                    )
+                )
                 folds_done += 1
             except Exception as exc:
                 failure_msg = str(exc)
@@ -282,6 +351,9 @@ def run_generic_forecasting(
         all_y_pred = np.concatenate(fold_preds)
         m = compute_forecast_metrics(all_y_true, all_y_pred)
         successful_models.append(item.model_name)
+        model_val_df = pd.concat(model_fold_frames, ignore_index=True)
+        val_pred_frames.append(model_val_df)
+        residual_diagnostics[item.model_name] = _compute_residual_diagnostics(model_val_df)
         comparison_rows.append(
             {
                 "model_name": item.model_name,
@@ -354,6 +426,20 @@ def run_generic_forecasting(
     other_part = comparison_df.loc[comparison_df["validation_status"] != "Evaluated"]
     comparison_df = pd.concat([eval_part, other_part], ignore_index=True)
 
+    validation_predictions_df = (
+        pd.concat(val_pred_frames, ignore_index=True)
+        if val_pred_frames
+        else pd.DataFrame(
+            columns=["date", "actual_value", "predicted_value", "residual", "abs_error", "fold", "model_name"]
+        )
+    )
+    reliability = assess_forecast_reliability(
+        suitability=suitability,
+        comparison_df=comparison_df,
+        best_model_name=best_model_name,
+        horizon_periods=horizon,
+    )
+
     result = ForecastResult(
         context_id=prepared.context_id,
         filename=prepared.filename,
@@ -364,12 +450,15 @@ def run_generic_forecasting(
         horizon_periods=horizon,
         primary_metric=metric_key,
         suitability=suitability,
+        reliability=reliability,
         eligibility=eligibility,
         validation_methodology=val_desc,
         comparison_df=comparison_df,
         best_model_name=best_model_name,
         forecast_df=best_forecast_df,
         all_forecasts_df=all_forecasts_df,
+        validation_predictions_df=validation_predictions_df,
+        residual_diagnostics=residual_diagnostics,
         report_text="",
     )
     result.report_text = _format_summary_report(result)

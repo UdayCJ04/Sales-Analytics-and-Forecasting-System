@@ -12,9 +12,11 @@ from src.analysis.generic_analytics import (
     FREQUENCY_LABELS,
     build_generic_insights,
     compute_dimension_breakdown,
+    compute_dimension_trends,
     compute_generic_kpis,
     compute_generic_seasonality,
     compute_generic_trend_views,
+    compute_growth_and_trend_metrics,
 )
 from src.data.generic_ingestion import (
     DatasetMapping,
@@ -29,13 +31,33 @@ from src.data.generic_ingestion import (
 )
 from src.forecasting.forecast_engine import ForecastResult, run_generic_forecasting
 from src.forecasting.validation import FREQUENCY_CONFIG, assess_forecast_suitability
+from src.utils.formatting import format_exact_value, format_metric_value
 from src.visualization.plots import (
+    plotly_dimension_trends,
     plotly_generic_dimension_bar,
     plotly_generic_forecast,
     plotly_generic_trend,
+    plotly_residual_diagnostics,
+    plotly_validation_actual_vs_pred,
 )
 
 STATE_KEY = "generic_upload_state"
+
+
+@st.cache_data(ttl="30m", max_entries=20, show_spinner=False)
+def _cached_run_forecast(
+    cache_key: tuple[Any, ...],
+    _prepared: PreparedDataset,
+    horizon_periods: int,
+    primary_metric: str,
+) -> ForecastResult:
+    """Cache forecasting results strictly keyed by file hash, mapping, options, horizon, and metric."""
+    _ = cache_key  # Included explicitly in Streamlit's cache key for dataset isolation
+    return run_generic_forecasting(
+        prepared=_prepared,
+        horizon_periods=horizon_periods,
+        primary_metric=primary_metric,
+    )
 
 
 def init_generic_session_state() -> dict[str, Any]:
@@ -154,24 +176,46 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
 
     st.subheader(f"Analytics Summary — {prepared.filename}")
     st.caption(
-        f"Dataset Context: `{prepared.context_id}` | "
+        f"Active Dataset Context: `{prepared.context_id}` | "
         f"Range: `{kpis['date_min']}` to `{kpis['date_max']}` | "
         f"Frequency: **{kpis['frequency_label']}**"
     )
 
     k1, k2, k3, k4, k5 = st.columns(5)
-    k1.metric(f"Total {label}", f"{kpis['total_value']:,.2f}", border=True)
-    k2.metric(f"Average {label}", f"{kpis['mean_value']:,.2f}", border=True)
-    k3.metric(f"Min / Max {label}", f"{kpis['min_value']:,.0f} / {kpis['max_value']:,.0f}", border=True)
+    k1.metric(
+        f"Total {label}",
+        format_metric_value(kpis["total_value"], label, compact=True),
+        border=True,
+        help=f"Exact total: {format_exact_value(kpis['total_value'], label)}",
+    )
+    k2.metric(
+        f"Average {label}",
+        format_metric_value(kpis["mean_value"], label, compact=True),
+        border=True,
+        help=f"Exact period average: {format_exact_value(kpis['mean_value'], label)}",
+    )
+    k3.metric(
+        f"Min / Max {label}",
+        f"{format_metric_value(kpis['min_value'], label)} / {format_metric_value(kpis['max_value'], label)}",
+        border=True,
+        help=f"Min: {format_exact_value(kpis['min_value'], label)} | Max: {format_exact_value(kpis['max_value'], label)}",
+    )
     k4.metric("Time Periods", f"{kpis['observation_count']:,}", border=True)
     k5.metric("Standardized Records", f"{kpis['record_count']:,}", border=True)
 
     trends = compute_generic_trend_views(series_df, kpis["detected_frequency"])
+    growth_metrics = compute_growth_and_trend_metrics(series_df, kpis["detected_frequency"])
     seasonality = compute_generic_seasonality(series_df, kpis["detected_frequency"])
     cat_df = compute_dimension_breakdown(detail_df, "category") if kpis["has_category"] else None
     store_df = compute_dimension_breakdown(detail_df, "store") if kpis["has_store"] else None
 
-    insights = build_generic_insights(kpis, seasonality, category_df=cat_df, store_df=store_df)
+    insights = build_generic_insights(
+        kpis,
+        seasonality,
+        category_df=cat_df,
+        store_df=store_df,
+        growth_metrics=growth_metrics,
+    )
     with st.container(border=True):
         st.markdown("**Observed Dataset Summary**")
         for bullet in insights:
@@ -181,13 +225,39 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
     if cat_df is not None:
         tab_names.append("Categories")
     if store_df is not None:
-        tab_names.append("Stores / Locations")
+        tab_names.append("Locations")
     tab_names.extend(["Forecasting & Export", "Standardized Data & Log"])
 
     tabs = st.tabs(tab_names)
     tab_map = dict(zip(tab_names, tabs))
 
     with tab_map["Trends"]:
+        g1, g2, g3, g4 = st.columns(4)
+        g1.metric("Trend Direction", growth_metrics["trend_direction"], border=True)
+        pct_g = growth_metrics["pct_growth"]
+        g2.metric(
+            "Overall Growth (First → Last)",
+            format_metric_value(growth_metrics["absolute_growth"], label, compact=True),
+            delta=f"{pct_g:+.1f}%" if pct_g is not None else None,
+            border=True,
+            help="Percentage omitted when initial period is zero.",
+        )
+        vs_mean = growth_metrics["latest_vs_mean_pct"]
+        g3.metric(
+            "Latest vs. Historical Mean",
+            format_metric_value(growth_metrics["latest_value"], label, compact=True),
+            delta=f"{vs_mean:+.1f}%" if vs_mean is not None else None,
+            border=True,
+        )
+        hp = growth_metrics["highest_period"]
+        g4.metric(
+            "Peak Period",
+            format_metric_value(hp["value"], label, compact=True) if hp else "N/A",
+            delta=hp["date"] if hp else None,
+            delta_color="off",
+            border=True,
+        )
+
         show_roll = st.checkbox(
             f"Overlay {trends['rolling_label']}",
             value=True,
@@ -203,6 +273,17 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
             ),
             width="stretch",
         )
+
+        if len(trends["native_trend"]) >= 3:
+            fig_vol = px.line(
+                trends["native_trend"],
+                x="date",
+                y="rolling_std",
+                title=f"Rolling Volatility ({trends['rolling_window']}-Period Rolling Std Dev of {label})",
+                labels={"date": "Date", "rolling_std": f"Rolling Std Dev ({label})"},
+                template="plotly_white",
+            )
+            st.plotly_chart(fig_vol, width="stretch")
 
         rollup_cols = st.columns(2)
         if not trends["weekly_trend"].empty:
@@ -229,12 +310,25 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
                 )
                 st.plotly_chart(fig_mo, width="stretch")
 
+        with st.expander("Period-over-period change table", expanded=False):
+            st.dataframe(
+                growth_metrics["period_changes"].tail(60).round(2),
+                hide_index=True,
+                width="stretch",
+                alt="Period-over-period changes",
+            )
+
     with tab_map["Seasonality"]:
         monthly_s = seasonality["monthly_summary"]
         dow_s = seasonality["dow_summary"]
-        if monthly_s.empty and dow_s.empty:
+        yearly_s = seasonality["yearly_summary"]
+
+        for note in seasonality["notes"]:
+            st.info(note)
+
+        if monthly_s.empty and dow_s.empty and yearly_s.empty:
             st.info(
-                "Not enough distinct calendar months or weekdays in this dataset to compute seasonal summaries."
+                "Insufficient distinct months, weekdays, or years to display seasonal breakdowns."
             )
         else:
             s_cols = st.columns(2)
@@ -262,6 +356,23 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
                     )
                     st.plotly_chart(fig_d, width="stretch")
 
+            if not yearly_s.empty:
+                st.subheader("Year-over-Year (YoY) Comparison")
+                st.dataframe(
+                    yearly_s.rename(
+                        columns={
+                            "year": "Year",
+                            "periods": "Observed Periods",
+                            "total_value": f"Total {label}",
+                            "mean_value": f"Mean {label}",
+                            "yoy_total_growth_pct": "YoY Total Growth %",
+                        }
+                    ).round(2),
+                    hide_index=True,
+                    width="stretch",
+                    alt="Year-over-year comparison table",
+                )
+
     if cat_df is not None:
         with tab_map["Categories"]:
             top_n_cat = st.slider(
@@ -275,6 +386,12 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
                 plotly_generic_dimension_bar(cat_df, "category", label, top_n=top_n_cat),
                 width="stretch",
             )
+            cat_trends = compute_dimension_trends(detail_df, "category", top_n=min(5, len(cat_df)))
+            if len(cat_trends["date"].unique()) >= 2:
+                st.plotly_chart(
+                    plotly_dimension_trends(cat_trends, "category", label),
+                    width="stretch",
+                )
             st.dataframe(
                 cat_df.rename(
                     columns={
@@ -293,9 +410,9 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
             )
 
     if store_df is not None:
-        with tab_map["Stores / Locations"]:
+        with tab_map["Locations"]:
             top_n_store = st.slider(
-                "Top stores/locations to display",
+                "Top locations to display",
                 min_value=1,
                 max_value=max(1, min(30, len(store_df))),
                 value=min(10, len(store_df)),
@@ -305,10 +422,16 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
                 plotly_generic_dimension_bar(store_df, "store", label, top_n=top_n_store),
                 width="stretch",
             )
+            loc_trends = compute_dimension_trends(detail_df, "store", top_n=min(5, len(store_df)))
+            if len(loc_trends["date"].unique()) >= 2:
+                st.plotly_chart(
+                    plotly_dimension_trends(loc_trends, "store", label),
+                    width="stretch",
+                )
             st.dataframe(
                 store_df.rename(
                     columns={
-                        "store": f"Store ({prepared.mapping.store_col})",
+                        "store": f"Location ({prepared.mapping.store_col})",
                         "total_value": f"Total {label}",
                         "mean_value": f"Mean {label}",
                         "min_value": f"Min {label}",
@@ -319,7 +442,7 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
                 ).round(2),
                 hide_index=True,
                 width="stretch",
-                alt=f"Store breakdown by {label}",
+                alt=f"Location breakdown by {label}",
             )
 
     with tab_map["Standardized Data & Log"]:
@@ -411,8 +534,16 @@ def _render_generic_forecasting_tab(prepared: PreparedDataset) -> None:
 
     if run_fc:
         with st.spinner("Running chronological validation and fitting best model..."):
-            fc_res = run_generic_forecasting(
-                prepared=prepared,
+            cache_key = (
+                prepared.file_hash,
+                prepared.mapping,
+                prepared.options,
+                int(horizon_periods),
+                primary_metric,
+            )
+            fc_res = _cached_run_forecast(
+                cache_key=cache_key,
+                _prepared=prepared,
                 horizon_periods=int(horizon_periods),
                 primary_metric=primary_metric,
             )
@@ -430,6 +561,19 @@ def _render_generic_forecasting_tab(prepared: PreparedDataset) -> None:
         )
         return
 
+    # Reliability tier indicator
+    rel = fc_res.reliability
+    if rel.tier == "Strong validation evidence":
+        st.success(f"Forecast Reliability: **{rel.tier}** — {rel.summary}")
+    elif rel.tier == "Limited validation evidence":
+        st.warning(f"Forecast Reliability: **{rel.tier}** — {rel.summary}")
+    else:
+        st.error(f"Forecast Reliability: **{rel.tier}** — {rel.summary}")
+
+    with st.expander("Reliability factors & interpretation", expanded=False):
+        for factor in rel.factors:
+            st.markdown(f"- {factor}")
+
     if fc_res.best_model_name is None or fc_res.forecast_df.empty:
         st.error("No eligible forecasting model succeeded on this dataset. Review the eligibility table below.")
     else:
@@ -438,9 +582,11 @@ def _render_generic_forecasting_tab(prepared: PreparedDataset) -> None:
         ].iloc[0]
         score_val = best_row.get(primary_metric)
         score_str = f"{score_val:,.2f}" if pd.notna(score_val) else f"RMSE {best_row['rmse']:,.2f}"
+        folds_eval = int(best_row.get("folds_evaluated", 0) or 0)
         st.success(
             f"Selected Model: **{fc_res.best_model_name}** "
-            f"({primary_metric.upper()} = {score_str}) via {fc_res.validation_methodology}."
+            f"({primary_metric.upper()} = {score_str}, {folds_eval} chronological fold(s)) via {fc_res.validation_methodology}. "
+            "Selection reflects historical validation performance among eligible candidates, not guaranteed future accuracy."
         )
 
         st.plotly_chart(
@@ -455,13 +601,13 @@ def _render_generic_forecasting_tab(prepared: PreparedDataset) -> None:
             width="stretch",
         )
         st.caption(
-            "Forecasts are model-generated estimates beyond the last historical observation. "
-            "Prediction intervals are displayed only for models that natively support them (ARIMA/SARIMA)."
+            "95% prediction intervals (shaded band) indicate the statistical range where future values would fall under model assumptions; "
+            "they are displayed only for ARIMA/SARIMA and omitted for Naive, Seasonal Naive, and XGBoost."
         )
 
     st.markdown("### Model Comparison (Chronological Validation)")
     st.caption(
-        f"Methodology: **{fc_res.validation_methodology}**. "
+        f"Methodology: **{fc_res.validation_methodology}** | Primary metric: **{primary_metric.upper()}**. "
         "All candidate models were trained strictly on earlier observations and scored on later unseen periods. "
         "MAPE is left blank (`None`) when actuals include zero or near-zero values."
     )
@@ -492,6 +638,33 @@ def _render_generic_forecasting_tab(prepared: PreparedDataset) -> None:
             template="plotly_white",
         )
         st.plotly_chart(fig_comp, width="stretch")
+
+    # Validation Diagnostics & Residual Analysis for evaluated models
+    if not fc_res.validation_predictions_df.empty and fc_res.residual_diagnostics:
+        st.markdown("### Validation Diagnostics & Residual Analysis")
+        eval_names = list(fc_res.residual_diagnostics.keys())
+        default_diag_idx = eval_names.index(fc_res.best_model_name) if fc_res.best_model_name in eval_names else 0
+        diag_model = st.selectbox(
+            "Inspect validation diagnostics for model",
+            options=eval_names,
+            index=default_diag_idx,
+            key=f"diag_model_{prepared.context_id}_{fc_res.horizon_periods}_{primary_metric}",
+        )
+        diag_stats = fc_res.residual_diagnostics[diag_model]
+        d1, d2, d3, d4 = st.columns(4)
+        d1.metric("Mean Residual (Bias)", format_metric_value(diag_stats["mean_residual"], label), border=True)
+        d2.metric("Residual Std Dev", format_metric_value(diag_stats["std_residual"], label), border=True)
+        d3.metric("Median Abs Error", format_metric_value(diag_stats["median_abs_error"], label), border=True)
+        d4.metric("Max Abs Error", format_metric_value(diag_stats["max_abs_error"], label), border=True)
+
+        st.plotly_chart(
+            plotly_validation_actual_vs_pred(fc_res.validation_predictions_df, diag_model, label),
+            width="stretch",
+        )
+        st.plotly_chart(
+            plotly_residual_diagnostics(fc_res.validation_predictions_df, diag_model, label),
+            width="stretch",
+        )
 
     with st.expander("Model eligibility & exclusion details", expanded=False):
         elig_df = pd.DataFrame(

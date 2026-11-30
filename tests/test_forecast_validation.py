@@ -9,6 +9,7 @@ from src.data.generic_ingestion import (
     prepare_standardized_dataset,
 )
 from src.forecasting.validation import (
+    assess_forecast_reliability,
     assess_forecast_suitability,
     build_chronological_cv_splits,
     compute_forecast_metrics,
@@ -139,3 +140,39 @@ def test_compute_forecast_metrics_handles_zero_actuals_honestly() -> None:
     m_nz = compute_forecast_metrics(np.array([100.0, 200.0]), np.array([110.0, 180.0]))
     assert m_nz["mape"] == 10.0
     assert m_nz["wape"] == 10.0
+
+
+def test_reliability_assessment_tiers() -> None:
+    # Strong validation evidence: >= 30 obs, >= 2 folds, >= 2 cycles, low WAPE, short horizon
+    strong_df = pd.DataFrame(
+        {
+            "date": pd.date_range("2024-01-01", periods=60, freq="D").astype(str),
+            "sales": [100.0 + i for i in range(60)],
+        }
+    )
+    suit_strong = assess_forecast_suitability(_prepare_df(strong_df))
+    comp_strong = pd.DataFrame(
+        [{"model_name": "ARIMA", "folds_evaluated": 3, "wape": 4.2, "rmse": 5.0}]
+    )
+    rel_strong = assess_forecast_reliability(suit_strong, comp_strong, "ARIMA", horizon_periods=14)
+    assert rel_strong.tier == "Strong validation evidence"
+
+    # Limited validation evidence: 1 fold and long horizon relative to history
+    short_df = pd.DataFrame(
+        {
+            "date": pd.date_range("2024-01-01", periods=16, freq="D").astype(str),
+            "sales": [100.0 + i for i in range(16)],
+        }
+    )
+    suit_lim = assess_forecast_suitability(_prepare_df(short_df))
+    comp_lim = pd.DataFrame(
+        [{"model_name": "Naive", "folds_evaluated": 1, "wape": 8.0, "rmse": 10.0}]
+    )
+    rel_lim = assess_forecast_reliability(suit_lim, comp_lim, "Naive", horizon_periods=14)
+    assert rel_lim.tier == "Limited validation evidence"
+
+    # Insufficient historical information: unsuitable dataset
+    tiny_df = pd.DataFrame({"date": ["2024-01-01", "2024-01-02"], "sales": [10.0, 20.0]})
+    suit_tiny = assess_forecast_suitability(_prepare_df(tiny_df))
+    rel_tiny = assess_forecast_reliability(suit_tiny, pd.DataFrame(), None, horizon_periods=7)
+    assert rel_tiny.tier == "Insufficient historical information"

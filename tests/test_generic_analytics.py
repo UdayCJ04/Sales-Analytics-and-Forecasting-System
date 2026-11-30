@@ -6,9 +6,11 @@ import pytest
 from src.analysis.generic_analytics import (
     build_generic_insights,
     compute_dimension_breakdown,
+    compute_dimension_trends,
     compute_generic_kpis,
     compute_generic_seasonality,
     compute_generic_trend_views,
+    compute_growth_and_trend_metrics,
 )
 from src.data.generic_ingestion import (
     DatasetMapping,
@@ -99,3 +101,40 @@ def test_generic_analytics_gracefully_handles_missing_optional_columns() -> None
     seasonality = compute_generic_seasonality(prep.series_df, kpis["detected_frequency"])
     insights = build_generic_insights(kpis, seasonality, category_df=None, store_df=None)
     assert any("Units Sold" in line for line in insights)
+
+
+def test_growth_zero_denominator_yoy_and_dimension_trends() -> None:
+    # Multi-year monthly series starting at 0.0 -> pct_growth must be None (no zero-division)
+    dates = pd.date_range("2023-01-31", periods=24, freq="ME").strftime("%Y-%m-%d").tolist()
+    rows = []
+    for idx, d in enumerate(dates):
+        rows.append({"dt": d, "rev": 0.0 if idx == 0 else float(100 * idx), "cat": "Alpha", "loc": "Hub1"})
+        rows.append({"dt": d, "rev": 0.0 if idx == 0 else float(25 * idx), "cat": "Beta", "loc": "Hub2"})
+
+    prep = prepare_standardized_dataset(
+        pd.DataFrame(rows),
+        DatasetMapping("dt", "rev", category_col="cat", store_col="loc", metric_label="Revenue"),
+        PreparationOptions(),
+        file_hash="yoyhash",
+        filename="yoy.csv",
+    )
+    kpis = compute_generic_kpis(prep)
+    growth = compute_growth_and_trend_metrics(prep.series_df, kpis["detected_frequency"])
+    assert growth["pct_growth"] is None
+    assert growth["trend_direction"] == "Upward"
+    assert growth["highest_period"]["value"] > growth["lowest_period"]["value"]
+
+    trends = compute_generic_trend_views(prep.series_df, kpis["detected_frequency"])
+    assert "rolling_std" in trends["native_trend"].columns
+
+    seas = compute_generic_seasonality(prep.series_df, kpis["detected_frequency"])
+    assert len(seas["yearly_summary"]) == 2
+    assert seas["has_full_year_history"] is True
+
+    cat_df = compute_dimension_breakdown(prep.detail_df, "category")
+    cat_trends = compute_dimension_trends(prep.detail_df, "category", top_n=2)
+    assert set(cat_trends["category"]) == {"Alpha", "Beta"}
+
+    insights = build_generic_insights(kpis, seas, category_df=cat_df, growth_metrics=growth)
+    assert any("Beta" in line for line in insights)  # Lowest category also reported
+    assert any("Year-over-year" in line for line in insights)

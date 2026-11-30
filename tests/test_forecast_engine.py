@@ -121,6 +121,34 @@ def test_forecasts_respect_selected_target_and_scale() -> None:
     assert fc_large.forecast_df["predicted_value"].mean() > 50_000.0
 
 
+def test_diagnostics_reliability_and_interval_invariants() -> None:
+    dates = pd.date_range("2024-01-01", periods=70, freq="D")
+    t = np.arange(70, dtype=float)
+    vals = 400.0 + 2.5 * t + 60.0 * np.sin(2.0 * np.pi * t / 7.0)
+    prep = _make_prepared_series(dates, vals, label="Revenue")
+    res = run_generic_forecasting(prep, horizon_periods=14, primary_metric="rmse")
+
+    assert res.reliability.tier in (
+        "Strong validation evidence",
+        "Limited validation evidence",
+        "Insufficient historical information",
+    )
+    assert res.best_model_name in res.residual_diagnostics
+    diag = res.residual_diagnostics[res.best_model_name]
+    assert diag["n_validation_points"] > 0
+    assert not res.validation_predictions_df.empty
+
+    # Check interval invariants for all models that emitted forecasts
+    for model_name, grp in res.all_forecasts_df.groupby("model_name"):
+        if model_name in ("ARIMA", "SARIMA"):
+            assert (grp["lower_bound"] <= grp["predicted_value"]).all()
+            assert (grp["predicted_value"] <= grp["upper_bound"]).all()
+            assert (grp["lower_bound"] <= grp["upper_bound"]).all()
+        else:
+            assert grp["lower_bound"].isna().all()
+            assert grp["upper_bound"].isna().all()
+
+
 def test_xgboost_recursive_adapter_has_zero_future_leakage() -> None:
     dates = pd.date_range("2024-01-01", periods=50, freq="D")
     df_train = pd.DataFrame(

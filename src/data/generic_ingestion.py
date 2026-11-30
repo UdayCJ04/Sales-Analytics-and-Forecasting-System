@@ -20,6 +20,7 @@ DuplicateStrategy = Literal["sum", "mean", "keep_first"]
 MissingPeriodStrategy = Literal["leave_gaps", "fill_zero", "forward_fill", "linear_interpolate"]
 
 MIN_RECOMMENDED_OBSERVATIONS = 8
+MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB safety cap for interactive in-memory uploads
 _PURE_NUMERIC_RE = re.compile(r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$")
 _DATE_HINT_RE = re.compile(r"[-/.:]|[A-Za-z]{3}")
 
@@ -129,9 +130,14 @@ def create_dataset_context_id(file_hash: str) -> str:
 
 
 def read_uploaded_csv(file_bytes: bytes, filename: str = "uploaded.csv") -> tuple[pd.DataFrame, str]:
-    """Parse CSV bytes safely with encoding fallback and clear error messages."""
+    """Parse CSV bytes safely with size check, encoding fallback, and clear error messages."""
     if not file_bytes or len(file_bytes.strip()) == 0:
         raise ValueError(f"Uploaded file '{filename}' is empty.")
+    if len(file_bytes) > MAX_UPLOAD_BYTES:
+        size_mb = len(file_bytes) / (1024 * 1024)
+        raise ValueError(
+            f"Uploaded file '{filename}' ({size_mb:.1f} MB) exceeds the 100 MB interactive limit."
+        )
 
     last_exc: Exception | None = None
     for encoding in ("utf-8-sig", "utf-8", "latin-1"):

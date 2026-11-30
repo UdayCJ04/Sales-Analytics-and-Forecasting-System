@@ -93,6 +93,8 @@ def test_dashboard_generic_forecasting_exports_and_invalidation() -> None:
     fc_btn.click().run()
     assert not at.exception
     assert any("Selected Model:" in s.value for s in at.success)
+    assert any("Forecast Reliability:" in (el.value) for el in [*at.success, *at.warning, *at.error])
+    assert any("Mean Residual" in m.label for m in at.metric)
 
     # Verify all 3 download buttons exist (Forecast CSV, Model Comparison CSV, Report)
     dl_buttons = at.get("download_button")

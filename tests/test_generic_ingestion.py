@@ -1,5 +1,6 @@
 """Tests for Milestone 1 generic CSV ingestion, validation, and isolation."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -249,3 +250,31 @@ def test_duplicate_date_location_vs_distinct_locations() -> None:
     r_dup = inspect_uploaded_dataset(dup_loc_df, DatasetMapping("dt", "val", store_col="loc"))
     assert r_dup.duplicate_key_rows == 1
     assert r_dup.validation_state == "Warning"
+
+
+def test_large_csv_ingestion_and_oversized_rejection(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.data import generic_ingestion as gi
+
+    # Larger synthetic CSV (~10,000 rows across 10 locations and 1,000 days)
+    dates = pd.date_range("2022-01-01", periods=1000, freq="D").strftime("%Y-%m-%d")
+    large_df = pd.DataFrame(
+        {
+            "date": np.repeat(dates, 10),
+            "loc": np.tile([f"Loc_{i}" for i in range(10)], 1000),
+            "val": np.linspace(100.0, 500.0, 10_000),
+        }
+    )
+    prep = prepare_standardized_dataset(
+        large_df,
+        DatasetMapping("date", "val", store_col="loc", metric_label="Revenue"),
+        PreparationOptions(),
+        file_hash="largehash",
+        filename="large_10k.csv",
+    )
+    assert len(prep.detail_df) == 10_000
+    assert len(prep.series_df) == 1000
+
+    # Oversized upload guard
+    monkeypatch.setattr(gi, "MAX_UPLOAD_BYTES", 50)
+    with pytest.raises(ValueError, match="limit"):
+        read_uploaded_csv(b"date,sales\n" + b"2024-01-01,10\n" * 10, "too_big.csv")

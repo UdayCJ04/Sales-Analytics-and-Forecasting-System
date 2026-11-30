@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -313,3 +313,94 @@ def compute_forecast_metrics(
         "mape_note": mape_note,
         "n_obs": int(len(actual)),
     }
+
+
+@dataclass
+class ReliabilityAssessment:
+    """Transparent assessment of how much confidence to place in validation rankings."""
+
+    tier: Literal["Strong validation evidence", "Limited validation evidence", "Insufficient historical information"]
+    factors: list[str] = field(default_factory=list)
+    summary: str = ""
+
+
+def assess_forecast_reliability(
+    suitability: SuitabilityReport,
+    comparison_df: pd.DataFrame,
+    best_model_name: str | None,
+    horizon_periods: int,
+) -> ReliabilityAssessment:
+    """Assess forecast reliability from history length, folds, gaps, horizon ratio, and WAPE."""
+    if not suitability.is_suitable or best_model_name is None or comparison_df.empty:
+        return ReliabilityAssessment(
+            tier="Insufficient historical information",
+            factors=list(suitability.blocking_reasons) or ["No eligible forecasting model could be validated."],
+            summary="Insufficient historical or valid time-series evidence to support a reliable forecast.",
+        )
+
+    best_rows = comparison_df.loc[comparison_df["model_name"] == best_model_name]
+    if best_rows.empty:
+        return ReliabilityAssessment(
+            tier="Insufficient historical information",
+            factors=["Selected model metrics are unavailable."],
+            summary="Insufficient validation evidence.",
+        )
+
+    row = best_rows.iloc[0]
+    folds = int(row.get("folds_evaluated", 0) or 0)
+    wape = row.get("wape")
+    n_obs = suitability.valid_observation_count
+    horizon_ratio = horizon_periods / max(1, n_obs)
+
+    factors: list[str] = [
+        f"Historical length: {n_obs:,} {suitability.period_unit} ({suitability.seasonal_cycles_available:.1f} seasonal cycles).",
+        f"Validation folds evaluated: {folds}.",
+        f"Forecast horizon vs. history ratio: {horizon_periods}/{n_obs} ({horizon_ratio:.0%}).",
+    ]
+    if suitability.remaining_missing_periods > 0 or suitability.imputed_period_count > 0:
+        factors.append(
+            f"Data completeness: {suitability.remaining_missing_periods} unfilled gaps, "
+            f"{suitability.imputed_period_count} imputed periods."
+        )
+    if pd.notna(wape):
+        factors.append(f"Best validation WAPE: {float(wape):.2f}%.")
+
+    reasons_limited: list[str] = []
+    if n_obs < 15 or folds == 0:
+        return ReliabilityAssessment(
+            tier="Insufficient historical information",
+            factors=factors + ["Fewer than 15 periods or 0 completed validation folds."],
+            summary=(
+                "Insufficient historical information for reliable model ranking; treat predictions as exploratory only."
+            ),
+        )
+
+    if folds < 2:
+        reasons_limited.append("only 1 chronological holdout fold was available")
+    if horizon_ratio > 0.5:
+        reasons_limited.append(f"forecast horizon ({horizon_periods}) exceeds 50% of history ({n_obs})")
+    if suitability.seasonal_period and suitability.seasonal_cycles_available < 2.0:
+        reasons_limited.append("fewer than 2 full seasonal cycles observed")
+    if suitability.missing_period_ratio > 0.05 or (suitability.imputed_period_count / max(1, n_obs)) > 0.10:
+        reasons_limited.append("notable missing or imputed observations exist")
+    if pd.notna(wape) and float(wape) > 25.0:
+        reasons_limited.append(f"validation WAPE is elevated ({float(wape):.1f}%)")
+
+    if reasons_limited:
+        return ReliabilityAssessment(
+            tier="Limited validation evidence",
+            factors=factors + [f"Limiting factors: {'; '.join(reasons_limited)}."],
+            summary=(
+                "Limited validation evidence (" + "; ".join(reasons_limited) + "). "
+                "Monitor errors closely as new observations arrive."
+            ),
+        )
+
+    return ReliabilityAssessment(
+        tier="Strong validation evidence",
+        factors=factors,
+        summary=(
+            "Strong chronological validation evidence across multiple expanding folds and low relative error; "
+            "still not a guarantee of future performance."
+        ),
+    )

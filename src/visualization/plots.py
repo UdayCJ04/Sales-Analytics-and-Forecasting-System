@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import seaborn as sns
 from statsmodels.graphics.tsaplots import plot_acf, plot_pacf
 
@@ -468,4 +469,105 @@ def plotly_generic_forecast(
         hovermode="x unified",
         template="plotly_white",
     )
+    return fig
+
+
+def plotly_dimension_trends(
+    trend_df: pd.DataFrame,
+    dim_col: str,
+    metric_label: str,
+) -> go.Figure:
+    """Plot time-series trajectories for top categories or locations."""
+    title_dim = "Category" if dim_col == "category" else "Location"
+    fig = px.line(
+        trend_df,
+        x="date",
+        y="total_sales",
+        color=dim_col,
+        title=f"Top {title_dim} Trends Over Time ({metric_label})",
+        labels={"date": "Date", "total_sales": metric_label, dim_col: title_dim},
+        template="plotly_white",
+    )
+    fig.update_layout(hovermode="x unified")
+    return fig
+
+
+def plotly_validation_actual_vs_pred(
+    val_preds_df: pd.DataFrame,
+    model_name: str,
+    metric_label: str,
+) -> go.Figure:
+    """Plot actual vs. predicted values across chronological validation periods."""
+    subset = val_preds_df.loc[val_preds_df["model_name"] == model_name].sort_values("date")
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=subset["date"],
+            y=subset["actual_value"],
+            mode="lines+markers",
+            name=f"Actual {metric_label}",
+            line=dict(color="#2c3e50", width=2),
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=subset["date"],
+            y=subset["predicted_value"],
+            mode="lines+markers",
+            name=f"{model_name} Validation Prediction",
+            line=dict(color="#e67e22", width=2, dash="dash"),
+        )
+    )
+    fig.update_layout(
+        title=f"Chronological Validation: Actual vs. Predicted ({model_name})",
+        xaxis_title="Validation Date",
+        yaxis_title=metric_label,
+        hovermode="x unified",
+        template="plotly_white",
+    )
+    return fig
+
+
+def plotly_residual_diagnostics(
+    val_preds_df: pd.DataFrame,
+    model_name: str,
+    metric_label: str,
+) -> go.Figure:
+    """Plot validation residuals over time alongside the residual distribution histogram."""
+    subset = val_preds_df.loc[val_preds_df["model_name"] == model_name].sort_values("date")
+    fig = make_subplots(
+        rows=1,
+        cols=2,
+        subplot_titles=(
+            f"Validation Residuals Over Time ({model_name})",
+            "Residual Distribution (Actual - Predicted)",
+        ),
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=subset["date"],
+            y=subset["residual"],
+            mode="lines+markers",
+            name="Residual",
+            line=dict(color="#4c78a8", width=1.6),
+        ),
+        row=1,
+        col=1,
+    )
+    fig.add_hline(y=0.0, line_dash="dot", line_color="#7f8c8d", row=1, col=1)
+    fig.add_trace(
+        go.Histogram(
+            x=subset["residual"],
+            nbinsx=min(20, max(5, len(subset) // 2)),
+            name="Error Distribution",
+            marker_color="#1b9e77",
+        ),
+        row=1,
+        col=2,
+    )
+    fig.update_xaxes(title_text="Validation Date", row=1, col=1)
+    fig.update_yaxes(title_text=f"Residual ({metric_label})", row=1, col=1)
+    fig.update_xaxes(title_text=f"Residual ({metric_label})", row=1, col=2)
+    fig.update_yaxes(title_text="Frequency", row=1, col=2)
+    fig.update_layout(showlegend=False, template="plotly_white", height=380)
     return fig
