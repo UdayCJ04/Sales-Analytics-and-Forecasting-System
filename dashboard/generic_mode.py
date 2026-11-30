@@ -720,11 +720,11 @@ def _render_generic_forecasting_tab(prepared: PreparedDataset) -> None:
 
 
 def render_generic_upload_mode() -> None:
-    """Render the complete Milestone 1 generic CSV upload, validation, and analytics workflow."""
+    """Render the CSV upload, validation, analytics, and adaptive forecasting workflow."""
     st.header("Upload Your Own Sales CSV")
     st.caption(
         "Upload any sales CSV to inspect data quality, map columns to a standardized schema, "
-        "choose missing-period handling, and explore analytics — completely isolated from Kaggle demo data."
+        "choose missing-period handling, explore analytics, and generate adaptive forecasts."
     )
 
     state = init_generic_session_state()
@@ -733,7 +733,7 @@ def render_generic_upload_mode() -> None:
         "Choose a CSV file",
         type=["csv"],
         key="generic_csv_uploader",
-        help="Your file stays in this browser session and never modifies Kaggle demo datasets.",
+        help="Your file is processed strictly in session memory (up to 100 MB).",
     )
 
     if uploaded is None:

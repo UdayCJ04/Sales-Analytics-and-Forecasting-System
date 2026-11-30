@@ -4,33 +4,32 @@
 
 ---
 
-## 1. Dual-Mode System Overview
+## 1. System Overview
 
-The application cleanly isolates the precomputed **Kaggle Demo** pipeline from the session-based **Upload Your CSV** pipeline while sharing reusable visualization and metric utilities.
+The interactive Streamlit dashboard (`dashboard/app.py`) provides a session-isolated **CSV Upload, Analytics & Adaptive Forecasting** workspace, while the repository also preserves the offline **Kaggle Benchmarking Pipeline** (`src/data/preprocessing.py`, `src/analysis/eda.py`, `src/features/feature_engineering.py`, `src/evaluation/evaluate_models.py`) and shared visualization/metric utilities.
 
 ```text
-                        ┌───────────────────────────────────┐
-                        │     dashboard/app.py (Sidebar)    │
-                        └───────────┬───────────────┬───────┘
-                                    │               │
-                 Kaggle Demo Mode   │               │  Upload Your CSV Mode
-                                    ▼               ▼
-    data/raw/*.csv ──▶ preprocessing.py        dashboard/generic_mode.py
-           │                                        │
-           ▼                                        ▼
-    data/processed/                         src/data/generic_ingestion.py
-      ├── eda.py ──▶ reports/                  (ValidationReport + PreparedDataset)
-      └── feature_engineering.py                    │
-               │                        ┌───────────┴───────────┐
-               ▼                        ▼                       ▼
-     evaluate_models.py        generic_analytics.py    src/forecasting/
-     (ARIMA/SARIMA/XGBoost)                             ├── validation.py
-               │                                        ├── baselines.py
-               ▼                                        ├── model_selection.py
-      models/*.joblib & reports/                        └── forecast_engine.py
-                                                                │
-                                                                ▼
-                                               In-memory session_state + Downloads
+  Offline Benchmarking Pipeline                  Interactive Streamlit Dashboard
+  ─────────────────────────────                  ───────────────────────────────
+    data/raw/*.csv ──▶ preprocessing.py            dashboard/app.py
+           │                                                │
+           ▼                                                ▼
+    data/processed/                                dashboard/generic_mode.py
+      ├── eda.py ──▶ reports/                               │
+      └── feature_engineering.py                            ▼
+               │                                   src/data/generic_ingestion.py
+               ▼                                     (ValidationReport + PreparedDataset)
+     evaluate_models.py                                     │
+     (ARIMA/SARIMA/XGBoost)                   ┌─────────────┴─────────────┐
+               │                              ▼                           ▼
+               ▼                     generic_analytics.py         src/forecasting/
+      models/*.joblib & reports/                                   ├── validation.py
+                                                                   ├── baselines.py
+                                                                   ├── model_selection.py
+                                                                   └── forecast_engine.py
+                                                                           │
+                                                                           ▼
+                                                          In-memory session_state + Downloads
 ```
 
 ---

@@ -1,4 +1,4 @@
-"""Smoke and integration tests for Streamlit dashboard (Kaggle + Generic CSV modes)."""
+"""Smoke and integration tests for the Streamlit CSV analytics & forecasting dashboard."""
 
 import pandas as pd
 from streamlit.testing.v1 import AppTest
@@ -6,27 +6,22 @@ from streamlit.testing.v1 import AppTest
 from src.utils.config import get_project_root
 
 
-def test_dashboard_renders_all_pages_without_errors() -> None:
+def test_dashboard_initial_load_without_kaggle_demo() -> None:
     app_path = get_project_root() / "dashboard" / "app.py"
     assert app_path.is_file()
 
-    at = AppTest.from_file(str(app_path), default_timeout=30)
-    at.run()
+    at = AppTest.from_file(str(app_path), default_timeout=30).run()
     assert not at.exception
-    assert len(at.metric) >= 4
-
-    for page_name in ["Sales Analysis", "Forecasting", "Model Comparison", "Business Insights"]:
-        at.sidebar.radio[0].set_value(page_name).run()
-        assert not at.exception, f"Exception raised on dashboard page: {page_name}"
+    assert at.title[0].value == "Sales Forecasting & Analytics System"
+    assert at.header[0].value == "Upload Your Own Sales CSV"
+    assert len(at.get("segmented_control")) == 0
+    assert any("No file uploaded yet" in cap.value for cap in at.sidebar.caption)
+    assert any("Upload a `.csv` file above to begin" in info.value for info in at.info)
 
 
 def test_dashboard_generic_upload_mode_and_isolation() -> None:
     app_path = get_project_root() / "dashboard" / "app.py"
     at = AppTest.from_file(str(app_path), default_timeout=30).run()
-    assert not at.exception
-
-    # Switch to generic CSV upload mode
-    at.get("segmented_control")[0].select("Upload Your CSV").run()
     assert not at.exception
     assert at.header[0].value == "Upload Your Own Sales CSV"
 
@@ -37,6 +32,7 @@ def test_dashboard_generic_upload_mode_and_isolation() -> None:
     ).encode("utf-8")
     at.file_uploader[0].upload("sales_a.csv", csv_a).run()
     assert not at.exception
+    assert any("sales_a.csv" in cap.value for cap in at.sidebar.caption)
 
     prepare_btns = [b for b in at.button if "Prepare & Analyze" in b.label]
     assert len(prepare_btns) == 1
@@ -54,24 +50,17 @@ def test_dashboard_generic_upload_mode_and_isolation() -> None:
     at.file_uploader[0].upload("sales_b.csv", csv_b).run()
     assert not at.exception
     assert not any("sales_a.csv" in sub.value for sub in at.subheader)
+    assert any("sales_b.csv" in cap.value for cap in at.sidebar.caption)
 
     prepare_btns_b = [b for b in at.button if "Prepare & Analyze" in b.label]
     prepare_btns_b[0].click().run()
     assert not at.exception
     assert any("sales_b.csv" in sub.value for sub in at.subheader)
 
-    # Switch back to Kaggle Demo mode and verify it still works cleanly
-    at.get("segmented_control")[0].select("Kaggle Demo").run()
-    assert not at.exception
-    assert at.header[0].value == "Executive Overview"
-
 
 def test_dashboard_generic_forecasting_exports_and_invalidation() -> None:
     app_path = get_project_root() / "dashboard" / "app.py"
     at = AppTest.from_file(str(app_path), default_timeout=45).run()
-    assert not at.exception
-
-    at.get("segmented_control")[0].select("Upload Your CSV").run()
     assert not at.exception
 
     # Upload 35-day series so Naive, Seasonal Naive, ARIMA, SARIMA, XGBoost can run
@@ -93,7 +82,7 @@ def test_dashboard_generic_forecasting_exports_and_invalidation() -> None:
     fc_btn.click().run()
     assert not at.exception
     assert any("Selected Model:" in s.value for s in at.success)
-    assert any("Forecast Reliability:" in (el.value) for el in [*at.success, *at.warning, *at.error])
+    assert any("Forecast Reliability:" in el.value for el in [*at.success, *at.warning, *at.error])
     assert any("Mean Residual" in m.label for m in at.metric)
 
     # Verify all 3 download buttons exist (Forecast CSV, Model Comparison CSV, Report)
@@ -117,7 +106,7 @@ def test_dashboard_generic_forecasting_exports_and_invalidation() -> None:
 def test_dashboard_blocks_house_prices_without_date_and_invalidates_mapping_change() -> None:
     app_path = get_project_root() / "dashboard" / "app.py"
     at = AppTest.from_file(str(app_path), default_timeout=45).run()
-    at.get("segmented_control")[0].select("Upload Your CSV").run()
+    assert not at.exception
 
     # 1. CSV with no date column (like House Prices with Maids_Room, Balcony, Location)
     house_csv = (

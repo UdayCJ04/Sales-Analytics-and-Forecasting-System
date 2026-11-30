@@ -56,4 +56,4 @@
 * Compact `YYYYMMDD` integer dates without separators are treated as numeric rather than calendar dates.
 * Weekly `SARIMA(s=52)` is excluded for interactive speed (`Seasonal Naive` and `XGBoost` remain eligible).
 * Uploaded datasets live in session memory only (no external database or authentication).
-* In a clean Git clone without excluded raw/processed Kaggle files or `.joblib` models, *Upload Your CSV* mode runs immediately while *Kaggle Demo* shows a setup prompt until artifacts are generated locally.
+* Offline Kaggle model training/evaluation scripts under `src/` require local `data/raw/*.csv` files, whereas the deployed Streamlit app ([app.py](../dashboard/app.py)) operates standalone via CSV uploads.

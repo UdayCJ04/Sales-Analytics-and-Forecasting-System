@@ -16,9 +16,7 @@ This project addresses both needs in one unified, modular Streamlit application.
 
 ## 2. Key Features
 
-* **Dual Operating Modes**
-  * **Kaggle Demo Mode:** Complete 5-page analytics, backtesting, and 30/60/90-day forecasting showcase built on the Kaggle *Store Sales - Time Series Forecasting* dataset (Corporación Favorita, Ecuador).
-  * **Upload Your CSV Mode:** General-purpose, session-isolated ingestion, validation, analytics, adaptive forecasting, and export workflow for user-supplied CSV files.
+* **Self-Service CSV Analytics & Forecasting Workspace (`dashboard/app.py`):** Launches directly into a session-isolated ingestion, validation, analytics, adaptive forecasting, and export workflow for user-supplied CSV files (alongside the reproducible offline Kaggle pipeline under `src/`).
 * **Strict Data Validation & Smart Column Mapping**
   * Rejects numeric counters/IDs (e.g., room counts or integer codes) from being misclassified as calendar dates.
   * Emits explicit **Valid / Warning / Invalid** validation states, warns on binary or low-cardinality targets, distinguishes duplicate `(date, location)` records from legitimate multi-location records, and blocks forecasting on unsuitable datasets.
@@ -30,24 +28,23 @@ This project addresses both needs in one unified, modular Streamlit application.
 
 ---
 
-## 3. Application Visuals & Dashboard Pages
+## 3. Application Visuals & Dashboard Workflow
 
-* **Kaggle Demo Mode (5 Pages):** *Overview*, *Sales Analysis*, *Forecasting*, *Model Comparison*, and *Business Insights*.
-* **Upload Your CSV Mode:** *Raw Preview*, *Column Mapping*, *Validation & Preparation Controls*, *Trends*, *Seasonality*, *Categories*, *Locations*, *Forecasting & Export*, and *Standardized Data & Log*.
-* **Appearance:** Supports native Streamlit **Light** and **Dark** themes with adaptive Plotly chart styling across both operating modes.
-* Running the local EDA and evaluation scripts generates 7 diagnostic PNG figures under `reports/figures/` (`01_daily_sales_trend.png` through `07_model_test_comparison.png`).
+* **Streamlit Dashboard Sections (`dashboard/app.py`):** *Raw CSV Preview*, *Column Mapping & Metric Label*, *Validation & Data Preparation Options*, *Analytics Summary* (*Trends*, *Volatility*, *Seasonality*, *Categories*, *Locations*), *Adaptive Forecasting & Export*, and *Standardized Data & Log*.
+* **Appearance:** Supports native Streamlit **Light** and **Dark** themes with adaptive Plotly chart styling across all charts.
+* Running the local offline EDA and evaluation scripts generates 7 diagnostic PNG figures under `reports/figures/` (`01_daily_sales_trend.png` through `07_model_test_comparison.png`).
 
 ### Dashboard Screenshots (To Capture Before Publishing)
 
 Live UI screenshots have not yet been captured and committed to the repository. Once captured from `.venv\Scripts\streamlit.exe run dashboard/app.py`, save them under `docs/screenshots/` using the prepared relative paths below:
 
-* `docs/screenshots/kaggle-demo-overview-light.png` — Kaggle Demo *Overview* page (Light theme)
-* `docs/screenshots/generic-csv-analytics-light.png` — *Upload Your CSV* column mapping & business analytics tabs
-* `docs/screenshots/generic-csv-forecasting-dark.png` — *Upload Your CSV* forecasting diagnostics & export view (Dark theme)
+* `docs/screenshots/csv-upload-mapping-light.png` — CSV upload preview & smart column mapping (Light theme)
+* `docs/screenshots/generic-csv-analytics-light.png` — Business analytics tabs & interactive charts (Light theme)
+* `docs/screenshots/generic-csv-forecasting-dark.png` — Adaptive forecasting diagnostics & export view (Dark theme)
 
 ```markdown
 <!-- Uncomment after capturing screenshots under docs/screenshots/
-![Kaggle Demo Overview](docs/screenshots/kaggle-demo-overview-light.png)
+![CSV Upload & Column Mapping](docs/screenshots/csv-upload-mapping-light.png)
 ![Generic CSV Analytics](docs/screenshots/generic-csv-analytics-light.png)
 ![Generic CSV Forecasting (Dark Mode)](docs/screenshots/generic-csv-forecasting-dark.png)
 -->
@@ -173,7 +170,7 @@ Place the Kaggle *Store Sales* CSV files (`train.csv`, `test.csv`, `stores.csv`,
 
 * **Entrypoint:** `dashboard/app.py`
 * **Configuration:** [.streamlit/config.toml](.streamlit/config.toml) sets upload limits (`100 MB`), paired Light and Dark themes (`[theme.light]` and `[theme.dark]`, paired with adaptive Plotly chart styling across both themes), and disables telemetry.
-* **Note on Kaggle Demo in Cloud Deployments:** Large `data/raw/*.csv`, `data/processed/`, `models/*.joblib`, and `reports/` are excluded from Git via [.gitignore](.gitignore). In a clean cloud clone without Kaggle artifacts, **`Upload Your CSV`** mode works out of the box, while **`Kaggle Demo`** displays a friendly setup message unless precomputed Kaggle artifacts are bundled or generated.
+* **Cloud-Ready Out of the Box:** Large Kaggle datasets (`data/raw/*.csv`, `data/processed/`, `models/*.joblib`, and `reports/`) remain excluded from Git via [.gitignore](.gitignore). The deployed Streamlit app launches directly into the self-service CSV upload, analytics, and forecasting workspace with zero external data dependencies.
 
 ---
 
