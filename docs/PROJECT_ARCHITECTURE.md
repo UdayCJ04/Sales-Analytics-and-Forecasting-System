@@ -39,19 +39,19 @@ The application cleanly isolates the precomputed **Kaggle Demo** pipeline from t
 
 | Module | Responsibility |
 | :--- | :--- |
-| [config.py](file:///c:/Users/udayj/Documents/Project/src/utils/config.py) | Resolves repository root and YAML paths (`config/settings.yaml`) relative to `__file__`. |
-| [formatting.py](file:///c:/Users/udayj/Documents/Project/src/utils/formatting.py) | Compact KPI formatting (`K`/`M`/`B`), exact tooltips, and metric-label currency detection. |
-| [preprocessing.py](file:///c:/Users/udayj/Documents/Project/src/data/preprocessing.py) | Kaggle raw CSV validation, closed-day reindexing, causal oil imputation, holiday deduplication, and `.parquet` export. |
-| [generic_ingestion.py](file:///c:/Users/udayj/Documents/Project/src/data/generic_ingestion.py) | Encoding/size-safe CSV parsing, strict non-numeric date validation, candidate profiling, explicit `Valid`/`Warning`/`Invalid` states, and SHA-256 session isolation. |
-| [eda.py](file:///c:/Users/udayj/Documents/Project/src/analysis/eda.py) | Kaggle temporal, product, store/regional, promotion, holiday, and seasonal decomposition analytics. |
-| [generic_analytics.py](file:///c:/Users/udayj/Documents/Project/src/analysis/generic_analytics.py) | Generic KPIs, growth & trend direction, rolling mean/std, weekly/monthly/YoY seasonality, category/location breakdowns & trends, and factual insights. |
-| [feature_engineering.py](file:///c:/Users/udayj/Documents/Project/src/features/feature_engineering.py) | Leak-free calendar, holiday, and shifted (`shift(1)`) lag/rolling features for Kaggle XGBoost. |
-| [baselines.py](file:///c:/Users/udayj/Documents/Project/src/forecasting/baselines.py) | `NaiveForecaster` and `SeasonalNaiveForecaster`. |
-| [validation.py](file:///c:/Users/udayj/Documents/Project/src/forecasting/validation.py) | Suitability checks, expanding-window / holdout chronological CV, `MAE`/`RMSE`/`WAPE`/zero-safe `MAPE`, and `ReliabilityAssessment`. |
-| [model_selection.py](file:///c:/Users/udayj/Documents/Project/src/forecasting/model_selection.py) | Transparent model eligibility rules and frequency-agnostic ARIMA, SARIMA, and recursive univariate XGBoost adapters. |
-| [forecast_engine.py](file:///c:/Users/udayj/Documents/Project/src/forecasting/forecast_engine.py) | End-to-end generic forecasting, out-of-fold residual diagnostics, interval bound validation, standardized output schema, and report generation. |
-| [plots.py](file:///c:/Users/udayj/Documents/Project/src/visualization/plots.py) | Matplotlib/Seaborn static figures plus interactive Plotly charts shared across Kaggle and Generic modes. |
-| [app.py](file:///c:/Users/udayj/Documents/Project/dashboard/app.py) & [generic_mode.py](file:///c:/Users/udayj/Documents/Project/dashboard/generic_mode.py) | Streamlit multi-mode UI with `@st.cache_data` isolation, stale-state invalidation, diagnostics, and CSV/Markdown downloads. |
+| [config.py](../src/utils/config.py) | Resolves repository root and YAML paths (`config/settings.yaml`) relative to `__file__`. |
+| [formatting.py](../src/utils/formatting.py) | Compact KPI formatting (`K`/`M`/`B`), exact tooltips, and metric-label currency detection. |
+| [preprocessing.py](../src/data/preprocessing.py) | Kaggle raw CSV validation, closed-day reindexing, causal oil imputation, holiday deduplication, and `.parquet` export. |
+| [generic_ingestion.py](../src/data/generic_ingestion.py) | Encoding/size-safe CSV parsing, strict non-numeric date validation, candidate profiling, explicit `Valid`/`Warning`/`Invalid` states, and SHA-256 session isolation. |
+| [eda.py](../src/analysis/eda.py) | Kaggle temporal, product, store/regional, promotion, holiday, and seasonal decomposition analytics. |
+| [generic_analytics.py](../src/analysis/generic_analytics.py) | Generic KPIs, growth & trend direction, rolling mean/std, weekly/monthly/YoY seasonality, category/location breakdowns & trends, and factual insights. |
+| [feature_engineering.py](../src/features/feature_engineering.py) | Leak-free calendar, holiday, and shifted (`shift(1)`) lag/rolling features for Kaggle XGBoost. |
+| [baselines.py](../src/forecasting/baselines.py) | `NaiveForecaster` and `SeasonalNaiveForecaster`. |
+| [validation.py](../src/forecasting/validation.py) | Suitability checks, expanding-window / holdout chronological CV, `MAE`/`RMSE`/`WAPE`/zero-safe `MAPE`, and `ReliabilityAssessment`. |
+| [model_selection.py](../src/forecasting/model_selection.py) | Transparent model eligibility rules and frequency-agnostic ARIMA, SARIMA, and recursive univariate XGBoost adapters. |
+| [forecast_engine.py](../src/forecasting/forecast_engine.py) | End-to-end generic forecasting, out-of-fold residual diagnostics, interval bound validation, standardized output schema, and report generation. |
+| [plots.py](../src/visualization/plots.py) | Matplotlib/Seaborn static figures plus adaptive Light/Dark interactive Plotly charts shared across Kaggle and Generic modes. |
+| [app.py](../dashboard/app.py) & [generic_mode.py](../dashboard/generic_mode.py) | Streamlit multi-mode UI with `@st.cache_data` isolation, stale-state invalidation, diagnostics, and CSV/Markdown downloads. |
 
 ---
 

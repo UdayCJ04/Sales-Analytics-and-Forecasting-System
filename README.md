@@ -34,7 +34,24 @@ This project addresses both needs in one unified, modular Streamlit application.
 
 * **Kaggle Demo Mode (5 Pages):** *Overview*, *Sales Analysis*, *Forecasting*, *Model Comparison*, and *Business Insights*.
 * **Upload Your CSV Mode:** *Raw Preview*, *Column Mapping*, *Validation & Preparation Controls*, *Trends*, *Seasonality*, *Categories*, *Locations*, *Forecasting & Export*, and *Standardized Data & Log*.
+* **Appearance:** Supports native Streamlit **Light** and **Dark** themes with adaptive Plotly chart styling across both operating modes.
 * Running the local EDA and evaluation scripts generates 7 diagnostic PNG figures under `reports/figures/` (`01_daily_sales_trend.png` through `07_model_test_comparison.png`).
+
+### Dashboard Screenshots (To Capture Before Publishing)
+
+Live UI screenshots have not yet been captured and committed to the repository. Once captured from `.venv\Scripts\streamlit.exe run dashboard/app.py`, save them under `docs/screenshots/` using the prepared relative paths below:
+
+* `docs/screenshots/kaggle-demo-overview-light.png` — Kaggle Demo *Overview* page (Light theme)
+* `docs/screenshots/generic-csv-analytics-light.png` — *Upload Your CSV* column mapping & business analytics tabs
+* `docs/screenshots/generic-csv-forecasting-dark.png` — *Upload Your CSV* forecasting diagnostics & export view (Dark theme)
+
+```markdown
+<!-- Uncomment after capturing screenshots under docs/screenshots/
+![Kaggle Demo Overview](docs/screenshots/kaggle-demo-overview-light.png)
+![Generic CSV Analytics](docs/screenshots/generic-csv-analytics-light.png)
+![Generic CSV Forecasting (Dark Mode)](docs/screenshots/generic-csv-forecasting-dark.png)
+-->
+```
 
 ---
 
@@ -155,8 +172,8 @@ Place the Kaggle *Store Sales* CSV files (`train.csv`, `test.csv`, `stores.csv`,
 ## 10. Streamlit Community Cloud Deployment Notes
 
 * **Entrypoint:** `dashboard/app.py`
-* **Configuration:** [.streamlit/config.toml](file:///c:/Users/udayj/Documents/Project/.streamlit/config.toml) sets upload limits (`100 MB`), clean light theme defaults, and disables telemetry.
-* **Note on Kaggle Demo in Cloud Deployments:** Large `data/raw/*.csv`, `data/processed/`, `models/*.joblib`, and `reports/` are excluded from Git via [.gitignore](file:///c:/Users/udayj/Documents/Project/.gitignore). In a clean cloud clone without Kaggle artifacts, **`Upload Your CSV`** mode works out of the box, while **`Kaggle Demo`** displays a friendly setup message unless precomputed Kaggle artifacts are bundled or generated.
+* **Configuration:** [.streamlit/config.toml](.streamlit/config.toml) sets upload limits (`100 MB`), paired Light and Dark themes (`[theme.light]` and `[theme.dark]`, paired with adaptive Plotly chart styling across both themes), and disables telemetry.
+* **Note on Kaggle Demo in Cloud Deployments:** Large `data/raw/*.csv`, `data/processed/`, `models/*.joblib`, and `reports/` are excluded from Git via [.gitignore](.gitignore). In a clean cloud clone without Kaggle artifacts, **`Upload Your CSV`** mode works out of the box, while **`Kaggle Demo`** displays a friendly setup message unless precomputed Kaggle artifacts are bundled or generated.
 
 ---
 
