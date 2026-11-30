@@ -5,18 +5,46 @@ maxUploadSize = 100
 gatherUsageStats = false
 
 [theme]
-base = "light"
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "0.5rem"
+paddingTop = "2.5rem"
+paddingBottom = "2.5rem"
+
+[theme.light]
 primaryColor = "#2563EB"
 backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#F8FAFC"
 textColor = "#0F172A"
+linkColor = "#2563EB"
 borderColor = "#E2E8F0"
-baseRadius = "0.5rem"
-showWidgetBorder = true
-showSidebarBorder = true
-paddingTop = "2.5rem"
-paddingBottom = "2.5rem"
+dataframeBorderColor = "#E2E8F0"
+dataframeHeaderBackgroundColor = "#F1F5F9"
+dataframeHeaderTextColor = "#0F172A"
 
-[theme.sidebar]
+[theme.dark]
+primaryColor = "#3B82F6"
+backgroundColor = "#0B1220"
+secondaryBackgroundColor = "#111827"
+textColor = "#F1F5F9"
+linkColor = "#60A5FA"
+borderColor = "#1E293B"
+dataframeBorderColor = "#1E293B"
+dataframeHeaderBackgroundColor = "#1E293B"
+dataframeHeaderTextColor = "#F1F5F9"
+
+[theme.light.sidebar]
 backgroundColor = "#F1F5F9"
 secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+primaryColor = "#2563EB"
+linkColor = "#2563EB"
+
+[theme.dark.sidebar]
+backgroundColor = "#090D16"
+secondaryBackgroundColor = "#111827"
+textColor = "#F1F5F9"
+borderColor = "#1E293B"
+primaryColor = "#3B82F6"
+linkColor = "#60A5FA"

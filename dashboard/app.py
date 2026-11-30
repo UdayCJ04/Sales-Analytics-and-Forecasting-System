@@ -183,7 +183,7 @@ def render_sales_analysis_page(data: dict[str, Any]) -> None:
                 y="mean_daily_sales",
                 title="Mean Daily Sales by Day of Week",
                 labels={"day_name": "Day", "mean_daily_sales": "Mean Daily Sales"},
-                template="plotly_white",
+                template=None,
             )
             st.plotly_chart(fig_dow, width="stretch")
 
@@ -210,7 +210,7 @@ def render_sales_analysis_page(data: dict[str, Any]) -> None:
                 color="store_count",
                 title="Total Sales by Store Format Type",
                 labels={"type": "Store Type", "total_sales": "Total Sales"},
-                template="plotly_white",
+                template=None,
             )
             st.plotly_chart(fig_type, width="stretch")
         st.subheader("Store-Level Ranking")
@@ -232,7 +232,7 @@ def render_sales_analysis_page(data: dict[str, Any]) -> None:
             opacity=0.45,
             title="Daily Promoted Item Count vs. Total Daily Sales",
             labels={"total_onpromotion": "Total Items on Promotion", "total_sales": "Total Sales"},
-            template="plotly_white",
+            template=None,
         )
         col_p1, col_p2 = st.columns(2)
         with col_p1:
@@ -244,7 +244,7 @@ def render_sales_analysis_page(data: dict[str, Any]) -> None:
                 y="mean_daily_sales",
                 title="Mean Daily Sales by Holiday / Event Category",
                 labels={"category": "Day Type", "mean_daily_sales": "Mean Daily Sales"},
-                template="plotly_white",
+                template=None,
             )
             st.plotly_chart(fig_hol, width="stretch")
 
@@ -299,7 +299,7 @@ def render_forecasting_page(data: dict[str, Any]) -> None:
             x="date",
             y=["Historical Observed", f"{selected_model} Backtest"],
             title=f"90-Day Holdout Validation: {selected_model}",
-            template="plotly_white",
+            template=None,
         )
         st.plotly_chart(fig_bt, width="stretch")
 
@@ -353,7 +353,7 @@ def render_model_comparison_page(data: dict[str, Any]) -> None:
         x="date",
         y=["actual_sales", "sarima_pred", "xgboost_pred", "arima_pred"],
         labels={"value": "Total Daily Sales", "variable": "Series", "date": "Date"},
-        template="plotly_white",
+        template=None,
     )
     st.plotly_chart(fig_all, width="stretch")
 

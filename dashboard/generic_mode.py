@@ -281,7 +281,7 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
                 y="rolling_std",
                 title=f"Rolling Volatility ({trends['rolling_window']}-Period Rolling Std Dev of {label})",
                 labels={"date": "Date", "rolling_std": f"Rolling Std Dev ({label})"},
-                template="plotly_white",
+                template=None,
             )
             st.plotly_chart(fig_vol, width="stretch")
 
@@ -294,7 +294,7 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
                     y="total_sales",
                     title=f"Weekly Total {label}",
                     labels={"date": "Week", "total_sales": label},
-                    template="plotly_white",
+                    template=None,
                 )
                 st.plotly_chart(fig_wk, width="stretch")
         if not trends["monthly_trend"].empty:
@@ -306,7 +306,7 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
                     y="total_sales",
                     title=f"Monthly Total {label}",
                     labels={"date": "Month", "total_sales": label},
-                    template="plotly_white",
+                    template=None,
                 )
                 st.plotly_chart(fig_mo, width="stretch")
 
@@ -340,7 +340,7 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
                         y="mean_value",
                         title=f"Average {label} by Month",
                         labels={"month_name": "Month", "mean_value": f"Average {label}"},
-                        template="plotly_white",
+                        template=None,
                     )
                     st.plotly_chart(fig_m, width="stretch")
             if not dow_s.empty:
@@ -352,7 +352,7 @@ def _render_generic_analytics(prepared: PreparedDataset) -> None:
                         y="mean_value",
                         title=f"Average {label} by Day of Week",
                         labels={"day_name": "Day of Week", "mean_value": f"Average {label}"},
-                        template="plotly_white",
+                        template=None,
                     )
                     st.plotly_chart(fig_d, width="stretch")
 
@@ -635,7 +635,7 @@ def _render_generic_forecasting_tab(prepared: PreparedDataset) -> None:
             barmode="group",
             title=f"Validation Error Comparison ({label})",
             labels={"model_name": "Model"},
-            template="plotly_white",
+            template=None,
         )
         st.plotly_chart(fig_comp, width="stretch")
 

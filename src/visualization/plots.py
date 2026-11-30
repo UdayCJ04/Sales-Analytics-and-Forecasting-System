@@ -205,7 +205,7 @@ def plotly_historical_sales(daily_sales: pd.DataFrame, show_rolling: bool = True
         xaxis_title="Date",
         yaxis_title="Total Sales",
         hovermode="x unified",
-        template="plotly_white",
+        template=None,
     )
     return fig
 
@@ -219,7 +219,7 @@ def plotly_monthly_seasonality(monthly_df: pd.DataFrame) -> go.Figure:
         text_auto=".3s",
         title="Average Daily Sales by Month (Seasonality)",
         labels={"month_name": "Month", "mean_daily_sales": "Mean Daily Sales"},
-        template="plotly_white",
+        template=None,
     )
     fig.update_traces(marker_color="#2b8cbe")
     return fig
@@ -235,7 +235,7 @@ def plotly_top_families(product_df: pd.DataFrame, top_n: int = 12) -> go.Figure:
         orientation="h",
         title=f"Top {top_n} Product Families by Total Sales",
         labels={"total_sales": "Total Sales", "family": "Product Family"},
-        template="plotly_white",
+        template=None,
     )
     fig.update_traces(marker_color="#1b9e77")
     return fig
@@ -251,7 +251,7 @@ def plotly_regional_sales(region_df: pd.DataFrame, group_col: str = "state") -> 
         orientation="h",
         title=f"Top {len(subset)} {group_col.title()}s by Total Sales",
         labels={"total_sales": "Total Sales", group_col: group_col.title()},
-        template="plotly_white",
+        template=None,
     )
     fig.update_traces(marker_color="#7570b3")
     return fig
@@ -270,7 +270,7 @@ def plotly_forecast_comparison(
             y=history_df["total_sales"],
             mode="lines",
             name="Historical Observed Sales",
-            line=dict(color="#2c3e50", width=2),
+            line=dict(color="#3b82f6", width=2),
         )
     )
     fig.add_trace(
@@ -303,7 +303,7 @@ def plotly_forecast_comparison(
         xaxis_title="Date",
         yaxis_title="Total Daily Sales",
         hovermode="x unified",
-        template="plotly_white",
+        template=None,
     )
     return fig
 
@@ -326,7 +326,7 @@ def plotly_model_metrics(comparison_df: pd.DataFrame) -> go.Figure:
         text_auto=".2s",
         title="Model Test Error Comparison (Lower is Better)",
         labels={"model": "Model", "error": "Error", "metric": "Metric"},
-        template="plotly_white",
+        template=None,
     )
     return fig
 
@@ -365,7 +365,7 @@ def plotly_generic_trend(
         xaxis_title="Date",
         yaxis_title=metric_label,
         hovermode="x unified",
-        template="plotly_white",
+        template=None,
     )
     return fig
 
@@ -386,7 +386,7 @@ def plotly_generic_dimension_bar(
         orientation="h",
         title=f"Top {len(subset)} {title_dim}s by {metric_label}",
         labels={"total_value": metric_label, dim_col: title_dim},
-        template="plotly_white",
+        template=None,
     )
     fig.update_traces(marker_color="#1b9e77" if dim_col == "category" else "#7570b3")
     return fig
@@ -413,7 +413,7 @@ def plotly_generic_forecast(
             y=hist["total_sales"],
             mode="lines",
             name=f"Historical Observed {metric_label}",
-            line=dict(color="#2c3e50", width=2),
+            line=dict(color="#3b82f6", width=2),
         )
     )
     fig.add_trace(
@@ -467,7 +467,7 @@ def plotly_generic_forecast(
         xaxis_title="Date",
         yaxis_title=metric_label,
         hovermode="x unified",
-        template="plotly_white",
+        template=None,
     )
     return fig
 
@@ -486,7 +486,7 @@ def plotly_dimension_trends(
         color=dim_col,
         title=f"Top {title_dim} Trends Over Time ({metric_label})",
         labels={"date": "Date", "total_sales": metric_label, dim_col: title_dim},
-        template="plotly_white",
+        template=None,
     )
     fig.update_layout(hovermode="x unified")
     return fig
@@ -506,7 +506,7 @@ def plotly_validation_actual_vs_pred(
             y=subset["actual_value"],
             mode="lines+markers",
             name=f"Actual {metric_label}",
-            line=dict(color="#2c3e50", width=2),
+            line=dict(color="#3b82f6", width=2),
         )
     )
     fig.add_trace(
@@ -523,7 +523,7 @@ def plotly_validation_actual_vs_pred(
         xaxis_title="Validation Date",
         yaxis_title=metric_label,
         hovermode="x unified",
-        template="plotly_white",
+        template=None,
     )
     return fig
 
@@ -569,5 +569,5 @@ def plotly_residual_diagnostics(
     fig.update_yaxes(title_text=f"Residual ({metric_label})", row=1, col=1)
     fig.update_xaxes(title_text=f"Residual ({metric_label})", row=1, col=2)
     fig.update_yaxes(title_text="Frequency", row=1, col=2)
-    fig.update_layout(showlegend=False, template="plotly_white", height=380)
+    fig.update_layout(showlegend=False, height=380)
     return fig
