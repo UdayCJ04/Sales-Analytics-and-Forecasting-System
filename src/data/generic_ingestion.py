@@ -5,19 +5,23 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import hashlib
 import io
+import re
 from typing import Literal
 import uuid
 
 import numpy as np
 import pandas as pd
 
-FrequencyCode = Literal["D", "W", "M", "Irregular", "Unknown"]
+FrequencyCode = Literal["D", "W", "M", "Sub-daily", "Irregular", "Unknown"]
+ValidationState = Literal["Valid", "Warning", "Invalid"]
 InvalidRowStrategy = Literal["drop_invalid", "fail"]
 NegativeStrategy = Literal["keep", "drop", "clip_zero"]
 DuplicateStrategy = Literal["sum", "mean", "keep_first"]
 MissingPeriodStrategy = Literal["leave_gaps", "fill_zero", "forward_fill", "linear_interpolate"]
 
-MIN_RECOMMENDED_OBSERVATIONS = 10
+MIN_RECOMMENDED_OBSERVATIONS = 8
+_PURE_NUMERIC_RE = re.compile(r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$")
+_DATE_HINT_RE = re.compile(r"[-/.:]|[A-Za-z]{3}")
 
 
 @dataclass(frozen=True)
@@ -42,11 +46,27 @@ class PreparationOptions:
 
 
 @dataclass
+class ColumnCandidates:
+    """Categorized column suggestions evaluated across the full uploaded DataFrame."""
+
+    date_columns: list[str] = field(default_factory=list)
+    numeric_target_columns: list[str] = field(default_factory=list)
+    other_target_columns: list[str] = field(default_factory=list)
+    categorical_columns: list[str] = field(default_factory=list)
+    suggested_date: str | None = None
+    suggested_target: str | None = None
+    suggested_category: str | None = None
+    suggested_store: str | None = None
+    target_profiles: dict[str, dict[str, object]] = field(default_factory=dict)
+
+
+@dataclass
 class ValidationReport:
     """Non-destructive diagnostic report for a user-uploaded CSV."""
 
     raw_rows: int
     raw_columns: int
+    validation_state: ValidationState = "Invalid"
     blocking_errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     missing_date_count: int = 0
@@ -56,9 +76,14 @@ class ValidationReport:
     non_numeric_sales_count: int = 0
     non_numeric_sales_examples: list[str] = field(default_factory=list)
     negative_sales_count: int = 0
+    target_unique_count: int = 0
+    is_binary_target: bool = False
+    is_low_cardinality_target: bool = False
+    is_constant_target: bool = False
     exact_duplicate_rows: int = 0
     duplicate_dates_count: int = 0
     duplicate_key_rows: int = 0
+    multi_obs_same_date_distinct_keys: int = 0
     valid_row_count: int = 0
     unique_dates_count: int = 0
     date_min: str | None = None
@@ -74,7 +99,7 @@ class ValidationReport:
 
     @property
     def is_valid_structure(self) -> bool:
-        """Return True if mapping and columns are valid enough for processing."""
+        """Return True if mapping and columns have no blocking errors."""
         return len(self.blocking_errors) == 0
 
 
@@ -114,7 +139,6 @@ def read_uploaded_csv(file_bytes: bytes, filename: str = "uploaded.csv") -> tupl
             df = pd.read_csv(io.BytesIO(file_bytes), encoding=encoding)
             if df.empty or len(df.columns) == 0:
                 raise ValueError(f"Uploaded file '{filename}' contains no data rows.")
-            # Strip outer whitespace from column headers to avoid invisible mismatch errors
             df.columns = [str(c).strip() for c in df.columns]
             return df, encoding
         except UnicodeDecodeError as exc:
@@ -127,40 +151,42 @@ def read_uploaded_csv(file_bytes: bytes, filename: str = "uploaded.csv") -> tupl
     raise ValueError(f"Unable to decode '{filename}' with UTF-8 or Latin-1 encoding: {last_exc}")
 
 
-def suggest_column_mapping(columns: list[str]) -> dict[str, str | None]:
-    """Heuristically suggest default column selections without locking the user in."""
-    lower_map = {col.lower(): col for col in columns}
+def _parse_date_series(series: pd.Series) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """Parse genuine calendar dates while rejecting numeric/boolean columns as dates.
 
-    def _pick(candidates: tuple[str, ...]) -> str | None:
-        for cand in candidates:
-            if cand in lower_map:
-                return lower_map[cand]
-        for col in columns:
-            cl = col.lower()
-            if any(cand in cl for cand in candidates):
-                return col
-        return None
+    In pandas, ``pd.to_datetime(numeric_series)`` interprets integers like ``0, 1, 2``
+    as nanoseconds since 1970-01-01. This function explicitly rejects numeric, boolean,
+    and plain numeric-string values so arbitrary numeric columns (e.g., ``Maids_Room``,
+    ``ID``, ``Price``) are never misclassified as dates.
+    """
+    if pd.api.types.is_datetime64_any_dtype(series):
+        missing_mask = series.isna()
+        return pd.to_datetime(series, errors="coerce"), missing_mask, pd.Series(False, index=series.index)
 
-    date_guess = _pick(("date", "datetime", "timestamp", "order_date", "ds", "period", "month", "day"))
-    sales_guess = _pick(("sales", "revenue", "amount", "total", "units", "quantity", "qty", "value", "y"))
-    cat_guess = _pick(("family", "category", "product", "item", "sku", "department", "segment"))
-    store_guess = _pick(("store", "store_nbr", "location", "branch", "region", "shop", "outlet"))
+    is_missing = series.isna()
+    if pd.api.types.is_bool_dtype(series) or pd.api.types.is_numeric_dtype(series):
+        parsed = pd.Series(pd.NaT, index=series.index, dtype="datetime64[ns]")
+        return parsed, is_missing, ~is_missing
 
-    if date_guess is None and columns:
-        date_guess = columns[0]
-    if sales_guess is None and len(columns) > 1:
-        sales_guess = next((c for c in columns if c != date_guess), columns[0])
-    if cat_guess in {date_guess, sales_guess}:
-        cat_guess = None
-    if store_guess in {date_guess, sales_guess, cat_guess}:
-        store_guess = None
+    cleaned = series.astype(str).str.strip()
+    blank_mask = (~is_missing) & (cleaned == "")
+    missing_mask = is_missing | blank_mask
+    non_missing = cleaned.where(~missing_mask)
 
-    return {
-        "date_col": date_guess,
-        "sales_col": sales_guess,
-        "category_col": cat_guess,
-        "store_col": store_guess,
-    }
+    # Reject pure numbers (e.g. "0", "1", "2024", "45.5") and require date separators or month names
+    looks_numeric = non_missing.fillna("").str.match(_PURE_NUMERIC_RE)
+    has_date_hint = non_missing.fillna("").str.contains(_DATE_HINT_RE)
+    candidate_mask = (~missing_mask) & (~looks_numeric) & has_date_hint
+
+    parsed = pd.Series(pd.NaT, index=series.index, dtype="datetime64[ns]")
+    if candidate_mask.any():
+        parsed_vals = pd.to_datetime(non_missing.loc[candidate_mask], errors="coerce", format="mixed")
+        # Guard against implausible parsed years (e.g., epoch artifact < 1900 or > 2100)
+        year_ok = parsed_vals.dt.year.between(1900, 2100)
+        parsed.loc[candidate_mask] = parsed_vals.where(year_ok, pd.NaT)
+
+    invalid_mask = (~missing_mask) & parsed.isna()
+    return parsed, missing_mask, invalid_mask
 
 
 def _parse_numeric_series(series: pd.Series) -> tuple[pd.Series, int, int, list[str]]:
@@ -174,7 +200,6 @@ def _parse_numeric_series(series: pd.Series) -> tuple[pd.Series, int, int, list[
         return parsed, int(is_missing.sum()), 0, []
 
     cleaned_str = series.astype(str).str.strip()
-    # Treat blank/whitespace strings as missing rather than non-numeric text
     blank_mask = (~is_missing) & (cleaned_str == "")
     missing_mask = is_missing | blank_mask
 
@@ -185,13 +210,168 @@ def _parse_numeric_series(series: pd.Series) -> tuple[pd.Series, int, int, list[
     return parsed, int(missing_mask.sum()), int(bad_mask.sum()), bad_examples
 
 
+def detect_column_candidates(raw_df: pd.DataFrame) -> ColumnCandidates:
+    """Inspect all columns across the full dataset to identify suitable date, target, and grouping columns."""
+    candidates = ColumnCandidates()
+    n_rows = len(raw_df)
+    if n_rows == 0 or raw_df.empty:
+        return candidates
+
+    date_scores: list[tuple[int, float, int, str]] = []
+    target_scores: list[tuple[int, int, int, str]] = []
+
+    for col in raw_df.columns:
+        ser = raw_df[col]
+        col_l = col.lower()
+
+        # 1. Evaluate date suitability across the entire column
+        parsed_dt, miss_dt, _ = _parse_date_series(ser)
+        non_miss_dt = int((~miss_dt).sum())
+        valid_dt = int(parsed_dt.notna().sum())
+        valid_ratio_dt = (valid_dt / non_miss_dt) if non_miss_dt > 0 else 0.0
+        unique_dt = int(parsed_dt.dropna().nunique())
+
+        if non_miss_dt > 0 and valid_ratio_dt >= 0.75 and valid_dt >= min(2, non_miss_dt):
+            candidates.date_columns.append(col)
+            name_bonus = 1 if any(k in col_l for k in ("date", "time", "ds", "period", "day", "month")) else 0
+            date_scores.append((name_bonus, valid_ratio_dt, unique_dt, col))
+
+        # 2. Evaluate numeric target suitability across the entire column
+        parsed_num, miss_num, bad_num, _ = _parse_numeric_series(ser)
+        valid_num_vals = parsed_num.dropna()
+        valid_num_cnt = int(len(valid_num_vals))
+        non_miss_num = int(n_rows - miss_num)
+        num_ratio = (valid_num_cnt / non_miss_num) if non_miss_num > 0 else 0.0
+        unique_num = int(valid_num_vals.nunique()) if valid_num_cnt > 0 else 0
+        is_const = valid_num_cnt > 0 and unique_num <= 1
+        is_binary = unique_num == 2
+        is_low_card = 2 < unique_num <= 5 and valid_num_cnt >= 20
+
+        candidates.target_profiles[col] = {
+            "is_numeric": bool(non_miss_num > 0 and num_ratio >= 0.80 and valid_num_cnt > 0),
+            "valid_count": valid_num_cnt,
+            "unique_count": unique_num,
+            "is_constant": is_const,
+            "is_binary": is_binary,
+            "is_low_cardinality": is_low_card,
+        }
+
+        if non_miss_num > 0 and num_ratio >= 0.80 and valid_num_cnt > 0 and col not in candidates.date_columns:
+            candidates.numeric_target_columns.append(col)
+            # Prefer non-constant, non-binary, higher-cardinality numeric columns without hardcoding domain names
+            quality_tier = 0 if is_const else (1 if (is_binary or is_low_card) else 2)
+            id_penalty = 0 if any(tok in col_l for tok in ("id", "_id", "code", "zip")) and col_l != "id" else 1
+            if col_l == "id":
+                id_penalty = 0
+            target_scores.append((quality_tier, id_penalty, unique_num, col))
+        elif col not in candidates.date_columns:
+            candidates.other_target_columns.append(col)
+
+    # Sort date candidates best-first
+    date_scores.sort(key=lambda t: (t[0], t[1], t[2]), reverse=True)
+    candidates.date_columns = [t[3] for t in date_scores]
+    candidates.suggested_date = candidates.date_columns[0] if candidates.date_columns else None
+
+    # Sort numeric target candidates best-first
+    target_scores.sort(key=lambda t: (t[0], t[1], t[2]), reverse=True)
+    candidates.numeric_target_columns = [t[3] for t in target_scores]
+    candidates.suggested_target = (
+        candidates.numeric_target_columns[0] if candidates.numeric_target_columns else None
+    )
+
+    # 3. Evaluate optional categorical / grouping columns
+    cat_scores: list[tuple[int, int, str]] = []
+    for col in raw_df.columns:
+        if col in {candidates.suggested_date, candidates.suggested_target} or col in candidates.date_columns:
+            continue
+        ser = raw_df[col]
+        if pd.api.types.is_float_dtype(ser):
+            continue
+        non_null = ser.dropna()
+        if non_null.empty:
+            continue
+        nunique = int(non_null.astype(str).str.strip().nunique())
+        # Suitable discrete grouping column: 2..max(100, 25% of rows), and not unique row IDs
+        max_card = max(100, int(n_rows * 0.25))
+        is_text_cat = pd.api.types.is_object_dtype(ser) or pd.api.types.is_string_dtype(ser) or isinstance(ser.dtype, pd.CategoricalDtype)
+        is_discrete_int = pd.api.types.is_integer_dtype(ser) and 2 <= nunique <= min(100, max(2, n_rows // 3))
+        if (is_text_cat and 2 <= nunique <= max_card) or is_discrete_int:
+            candidates.categorical_columns.append(col)
+            cat_scores.append((1 if is_text_cat else 0, nunique, col))
+
+    # Prioritize categorical columns for optional Category & Store/Location suggestions
+    def _pick_optional(keywords: tuple[str, ...], exclude: set[str]) -> str | None:
+        for col in candidates.categorical_columns:
+            if col not in exclude and any(k in col.lower() for k in keywords):
+                return col
+        return None
+
+    candidates.suggested_category = _pick_optional(
+        ("family", "category", "product", "item", "segment", "type", "department"),
+        exclude=set(),
+    )
+    used = {c for c in (candidates.suggested_category,) if c}
+    candidates.suggested_store = _pick_optional(
+        ("store", "location", "branch", "region", "city", "state", "shop", "outlet", "area"),
+        exclude=used,
+    )
+    return candidates
+
+
+def suggest_column_mapping(columns: list[str], raw_df: pd.DataFrame | None = None) -> dict[str, str | None]:
+    """Suggest column selections using full-data profiling when DataFrame is provided."""
+    if raw_df is not None:
+        cands = detect_column_candidates(raw_df)
+        return {
+            "date_col": cands.suggested_date,
+            "sales_col": cands.suggested_target,
+            "category_col": cands.suggested_category,
+            "store_col": cands.suggested_store,
+        }
+
+    # Backwards-compatible name-only helper when only column names are passed
+    lower_map = {col.lower(): col for col in columns}
+
+    def _pick(candidates: tuple[str, ...]) -> str | None:
+        for cand in candidates:
+            if cand in lower_map:
+                return lower_map[cand]
+        for col in columns:
+            if any(cand in col.lower() for cand in candidates):
+                return col
+        return None
+
+    date_guess = _pick(("date", "datetime", "timestamp", "order_date", "ds", "period", "month", "day"))
+    sales_guess = _pick(("sales", "revenue", "amount", "total", "units", "quantity", "qty", "value", "y"))
+    cat_guess = _pick(("family", "category", "product", "item", "sku", "department", "segment"))
+    store_guess = _pick(("store", "store_nbr", "location", "branch", "region", "shop", "outlet"))
+    if cat_guess in {date_guess, sales_guess}:
+        cat_guess = None
+    if store_guess in {date_guess, sales_guess, cat_guess}:
+        store_guess = None
+    return {
+        "date_col": date_guess,
+        "sales_col": sales_guess,
+        "category_col": cat_guess,
+        "store_col": store_guess,
+    }
+
+
 def _detect_frequency_and_gaps(unique_dates: pd.Series) -> tuple[FrequencyCode, float | None, float | None, float | None, int, list[str], int]:
     """Infer likely time-series frequency and detect irregular intervals & missing periods."""
     sorted_dates = pd.Series(unique_dates.dropna().unique()).sort_values().reset_index(drop=True)
     if len(sorted_dates) < 2:
         return "Unknown", None, None, None, 0, [], 0
 
-    diffs = sorted_dates.diff().dropna().dt.days
+    deltas = sorted_dates.diff().dropna()
+    seconds = deltas.dt.total_seconds()
+    if float(seconds.median()) < 86400:
+        median_days = round(float(seconds.median()) / 86400.0, 4)
+        min_days = round(float(seconds.min()) / 86400.0, 4)
+        max_days = round(float(seconds.max()) / 86400.0, 4)
+        return "Sub-daily", median_days, min_days, max_days, int((seconds != seconds.median()).sum()), [], 0
+
+    diffs = deltas.dt.days
     median_gap = float(diffs.median())
     min_gap = float(diffs.min())
     max_gap = float(diffs.max())
@@ -209,7 +389,6 @@ def _detect_frequency_and_gaps(unique_dates: pd.Series) -> tuple[FrequencyCode, 
     elif 6 <= median_gap <= 8:
         freq = "W"
         irregular_cnt = int(((diffs < 6) | (diffs > 8)).sum())
-        # Anchor expected weekly periods to the start date's weekday
         anchor = min_d.day_name()[:3].upper()
         expected = pd.date_range(min_d, max_d, freq=f"W-{anchor}")
         observed_weeks = pd.DatetimeIndex(sorted_dates).to_period("W").unique()
@@ -235,20 +414,26 @@ def _detect_frequency_and_gaps(unique_dates: pd.Series) -> tuple[FrequencyCode, 
 
 
 def inspect_uploaded_dataset(raw_df: pd.DataFrame, mapping: DatasetMapping) -> ValidationReport:
-    """Validate mapped columns, types, duplicates, and time-series continuity without mutating data."""
+    """Validate mapped columns, types, duplicates, and continuity with explicit Valid/Warning/Invalid states."""
     report = ValidationReport(raw_rows=int(len(raw_df)), raw_columns=int(len(raw_df.columns)))
 
     if not mapping.metric_label or not mapping.metric_label.strip():
         report.blocking_errors.append("Metric label cannot be empty.")
 
-    selected = [
-        ("Date column", mapping.date_col),
-        ("Sales/Target column", mapping.sales_col),
-    ]
+    if not mapping.date_col:
+        report.blocking_errors.append("No valid date column selected.")
+    if not mapping.sales_col:
+        report.blocking_errors.append("No valid numeric target column selected.")
+
+    selected = []
+    if mapping.date_col:
+        selected.append(("Date column", mapping.date_col))
+    if mapping.sales_col:
+        selected.append(("Sales/Target column", mapping.sales_col))
     if mapping.category_col:
         selected.append(("Category column", mapping.category_col))
     if mapping.store_col:
-        selected.append(("Store column", mapping.store_col))
+        selected.append(("Store/Location column", mapping.store_col))
 
     for label, col in selected:
         if col not in raw_df.columns:
@@ -256,16 +441,15 @@ def inspect_uploaded_dataset(raw_df: pd.DataFrame, mapping: DatasetMapping) -> V
 
     chosen_names = [col for _, col in selected]
     if len(chosen_names) != len(set(chosen_names)):
-        report.blocking_errors.append("Selected columns (Date, Sales, Category, Store) must be distinct.")
+        report.blocking_errors.append("Selected columns (Date, Target, Category, Store/Location) must be distinct.")
 
     if report.blocking_errors:
+        report.validation_state = "Invalid"
         return report
 
-    # Date checks
+    # Date checks (rejecting numeric/epoch artifacts)
     date_raw = raw_df[mapping.date_col]
-    missing_date_mask = date_raw.isna() | (date_raw.astype(str).str.strip() == "")
-    parsed_dates = pd.to_datetime(date_raw.where(~missing_date_mask), errors="coerce")
-    invalid_date_mask = (~missing_date_mask) & parsed_dates.isna()
+    parsed_dates, missing_date_mask, invalid_date_mask = _parse_date_series(date_raw)
 
     report.missing_date_count = int(missing_date_mask.sum())
     report.invalid_date_count = int(invalid_date_mask.sum())
@@ -274,11 +458,25 @@ def inspect_uploaded_dataset(raw_df: pd.DataFrame, mapping: DatasetMapping) -> V
             date_raw.loc[invalid_date_mask].astype(str).unique()[:5].tolist()
         )
 
-    # Numeric sales checks
+    if int(parsed_dates.notna().sum()) == 0:
+        report.blocking_errors.append(
+            f"No valid date column detected: column '{mapping.date_col}' contains no parseable calendar dates."
+        )
+
+    # Numeric target checks
     parsed_sales, miss_sales, bad_sales, bad_examples = _parse_numeric_series(raw_df[mapping.sales_col])
     report.missing_sales_count = miss_sales
     report.non_numeric_sales_count = bad_sales
     report.non_numeric_sales_examples = bad_examples
+
+    if int(parsed_sales.notna().sum()) == 0:
+        report.blocking_errors.append(
+            f"Selected target column '{mapping.sales_col}' contains no valid numeric values."
+        )
+
+    if report.blocking_errors:
+        report.validation_state = "Invalid"
+        return report
 
     valid_mask = parsed_dates.notna() & parsed_sales.notna()
     report.valid_row_count = int(valid_mask.sum())
@@ -286,12 +484,28 @@ def inspect_uploaded_dataset(raw_df: pd.DataFrame, mapping: DatasetMapping) -> V
         report.blocking_errors.append(
             f"No rows contain both a valid date in '{mapping.date_col}' and a numeric value in '{mapping.sales_col}'."
         )
+        report.validation_state = "Invalid"
         return report
 
     valid_sales = parsed_sales.loc[valid_mask]
     report.negative_sales_count = int((valid_sales < 0).sum())
+    report.target_unique_count = int(valid_sales.nunique())
+    report.is_constant_target = bool(
+        report.valid_row_count >= 2
+        and (report.target_unique_count <= 1 or float(valid_sales.std()) == 0.0)
+    )
+    report.is_binary_target = report.target_unique_count == 2
+    report.is_low_cardinality_target = 2 < report.target_unique_count <= 5 and report.valid_row_count >= 20
 
-    # Exact duplicate & key duplicate checks on valid subset
+    if report.is_constant_target:
+        const_val = valid_sales.iloc[0]
+        report.blocking_errors.append(
+            f"Selected target '{mapping.sales_col}' is constant (all valid values equal {const_val:g}) and has no variation to forecast."
+        )
+        report.validation_state = "Invalid"
+        return report
+
+    # Duplicate vs. legitimate multi-observation checks
     check_cols = [mapping.date_col, mapping.sales_col]
     key_cols = ["__date__"]
     valid_frame = pd.DataFrame({"__date__": parsed_dates.loc[valid_mask], "__sales__": valid_sales})
@@ -308,6 +522,10 @@ def inspect_uploaded_dataset(raw_df: pd.DataFrame, mapping: DatasetMapping) -> V
     date_counts = valid_frame["__date__"].value_counts()
     report.duplicate_dates_count = int((date_counts > 1).sum())
     report.duplicate_key_rows = int(valid_frame.duplicated(subset=key_cols).sum())
+    if len(key_cols) > 1 and report.duplicate_dates_count > 0:
+        dedup_keys = valid_frame.drop_duplicates(subset=key_cols)
+        multi_counts = dedup_keys["__date__"].value_counts()
+        report.multi_obs_same_date_distinct_keys = int((multi_counts > 1).sum())
 
     # Frequency and missing time period checks
     unique_dates = valid_frame["__date__"]
@@ -327,40 +545,54 @@ def inspect_uploaded_dataset(raw_df: pd.DataFrame, mapping: DatasetMapping) -> V
 
     report.insufficient_observations = report.unique_dates_count < MIN_RECOMMENDED_OBSERVATIONS
 
-    # Human-readable warnings
+    # Human-readable warnings (never mistaken for clean "Valid")
+    if report.is_binary_target:
+        report.warnings.append(
+            f"The selected target '{mapping.sales_col}' appears to be binary (2 unique values). Consider choosing a continuous numeric target."
+        )
+    elif report.is_low_cardinality_target:
+        report.warnings.append(
+            f"The selected target '{mapping.sales_col}' has low cardinality ({report.target_unique_count} unique values across {report.valid_row_count:,} rows) and may be unsuitable for continuous forecasting."
+        )
     if report.missing_date_count or report.invalid_date_count:
         report.warnings.append(
             f"Date column has {report.missing_date_count} missing and {report.invalid_date_count} invalid date rows."
         )
     if report.missing_sales_count or report.non_numeric_sales_count:
         report.warnings.append(
-            f"Metric column has {report.missing_sales_count} missing and {report.non_numeric_sales_count} non-numeric rows."
+            f"Target column has {report.missing_sales_count} missing and {report.non_numeric_sales_count} non-numeric rows."
         )
     if report.negative_sales_count > 0:
         report.warnings.append(
             f"Detected {report.negative_sales_count} negative values (e.g., returns/refunds or adjustments)."
         )
     if report.duplicate_key_rows > 0:
+        key_names = [mapping.date_col]
+        if mapping.category_col:
+            key_names.append(mapping.category_col)
+        if mapping.store_col:
+            key_names.append(mapping.store_col)
         report.warnings.append(
-            f"Detected {report.duplicate_key_rows} duplicate key rows ({', '.join(k.strip('_') for k in key_cols)})."
+            f"Detected {report.duplicate_key_rows} duplicate ({', '.join(key_names)}) combinations; confirm an aggregation method below."
         )
     elif report.duplicate_dates_count > 0 and not (mapping.category_col or mapping.store_col):
         report.warnings.append(
-            f"{report.duplicate_dates_count} dates appear multiple times; choose how to aggregate duplicate dates."
+            f"{report.duplicate_dates_count} dates appear multiple times without a grouping column; confirm how to aggregate duplicate dates."
         )
     if report.missing_periods_count > 0:
         report.warnings.append(
             f"Detected {report.missing_periods_count} missing {report.detected_frequency} time periods between {report.date_min} and {report.date_max}."
         )
-    if report.detected_frequency == "Irregular" or report.irregular_interval_count > 0:
+    if report.detected_frequency in ("Irregular", "Sub-daily") or report.irregular_interval_count > 0:
         report.warnings.append(
-            f"Irregular date intervals detected (median={report.median_interval_days}d, min={report.min_interval_days}d, max={report.max_interval_days}d)."
+            f"Time intervals are {report.detected_frequency.lower()} (median={report.median_interval_days}d, min={report.min_interval_days}d, max={report.max_interval_days}d)."
         )
     if report.insufficient_observations:
         report.warnings.append(
-            f"Only {report.unique_dates_count} unique time periods found (recommended >= {MIN_RECOMMENDED_OBSERVATIONS} for reliable trend/seasonal analysis)."
+            f"Only {report.unique_dates_count} unique time periods were detected. More historical observations (>= {MIN_RECOMMENDED_OBSERVATIONS}) are required for forecasting."
         )
 
+    report.validation_state = "Warning" if report.warnings else "Valid"
     return report
 
 
@@ -383,12 +615,11 @@ def prepare_standardized_dataset(
     if mapping.category_col:
         log.append(f"Mapped optional category column '{mapping.category_col}' -> category.")
     if mapping.store_col:
-        log.append(f"Mapped optional store column '{mapping.store_col}' -> store.")
+        log.append(f"Mapped optional store/location column '{mapping.store_col}' -> store.")
 
     work = pd.DataFrame()
-    date_raw = raw_df[mapping.date_col]
-    missing_date_mask = date_raw.isna() | (date_raw.astype(str).str.strip() == "")
-    work["date"] = pd.to_datetime(date_raw.where(~missing_date_mask), errors="coerce")
+    parsed_dates, _, _ = _parse_date_series(raw_df[mapping.date_col])
+    work["date"] = parsed_dates
     parsed_sales, _, _, _ = _parse_numeric_series(raw_df[mapping.sales_col])
     work["total_sales"] = parsed_sales
 
@@ -406,15 +637,14 @@ def prepare_standardized_dataset(
     if n_invalid > 0:
         if options.invalid_row_strategy == "fail":
             raise ValueError(
-                f"Strict validation selected: found {n_invalid} rows with missing/invalid date or sales."
+                f"Strict validation selected: found {n_invalid} rows with missing/invalid date or target values."
             )
         work = work.loc[~invalid_mask].copy()
-        log.append(f"Dropped {n_invalid:,} rows with missing or invalid date/sales values.")
+        log.append(f"Dropped {n_invalid:,} rows with missing or invalid date/target values.")
 
     if work.empty:
         raise ValueError("No valid rows remain after applying invalid-row handling.")
 
-    # Negative value handling
     n_neg = int((work["total_sales"] < 0).sum())
     if n_neg > 0:
         if options.negative_strategy == "drop":
@@ -429,7 +659,6 @@ def prepare_standardized_dataset(
     if work.empty:
         raise ValueError("No rows remain after negative-value filtering.")
 
-    # Duplicate handling at the finest mapped grain
     grain_cols = ["date"]
     if "category" in work.columns:
         grain_cols.append("category")
@@ -452,7 +681,6 @@ def prepare_standardized_dataset(
 
     detail_df = detail_df.sort_values(grain_cols).reset_index(drop=True)
 
-    # Build time-series aggregate across all categories/stores per date
     series_df = (
         detail_df.groupby("date", as_index=False)
         .agg(
@@ -464,7 +692,6 @@ def prepare_standardized_dataset(
     )
     series_df["is_imputed_period"] = False
 
-    # Missing period handling (only if regular frequency detected & user requests filling)
     freq = report.detected_frequency
     if options.missing_period_strategy != "leave_gaps" and freq in ("D", "W", "M") and len(series_df) >= 2:
         min_d, max_d = series_df["date"].min(), series_df["date"].max()
@@ -475,12 +702,11 @@ def prepare_standardized_dataset(
         elif freq == "W":
             anchor = min_d.day_name()[:3].upper()
             full_dates = pd.date_range(min_d, max_d, freq=f"W-{anchor}")
-            # Snap observed dates to the same weekly period to align
             obs = series_df.copy()
             obs["__period__"] = obs["date"].dt.to_period("W")
             grid = pd.DataFrame({"date": full_dates, "__period__": full_dates.to_period("W")})
             merged = grid.merge(obs.drop(columns=["date"]), on="__period__", how="left").drop(columns=["__period__"])
-        else:  # "M"
+        else:
             obs = series_df.copy()
             obs["__period__"] = obs["date"].dt.to_period("M")
             full_periods = pd.period_range(min_d.to_period("M"), max_d.to_period("M"), freq="M")

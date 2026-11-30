@@ -389,3 +389,83 @@ def plotly_generic_dimension_bar(
     )
     fig.update_traces(marker_color="#1b9e77" if dim_col == "category" else "#7570b3")
     return fig
+
+
+def plotly_generic_forecast(
+    history_df: pd.DataFrame,
+    forecast_df: pd.DataFrame,
+    metric_label: str,
+    model_name: str,
+    horizon_periods: int,
+    period_unit: str,
+) -> go.Figure:
+    """Plot observed historical series, boundary line, forecast, and native intervals."""
+    hist = history_df.sort_values("date").copy()
+    hist["date"] = pd.to_datetime(hist["date"])
+    fc = forecast_df.sort_values("date").copy()
+    fc["date"] = pd.to_datetime(fc["date"])
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=hist["date"],
+            y=hist["total_sales"],
+            mode="lines",
+            name=f"Historical Observed {metric_label}",
+            line=dict(color="#2c3e50", width=2),
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=fc["date"],
+            y=fc["predicted_value"],
+            mode="lines+markers",
+            name=f"{model_name} Forecast",
+            line=dict(color="#e67e22", width=2.5, dash="dash"),
+        )
+    )
+
+    if "lower_bound" in fc.columns and "upper_bound" in fc.columns:
+        valid_ci = fc.dropna(subset=["lower_bound", "upper_bound"])
+        if not valid_ci.empty:
+            fig.add_trace(
+                go.Scatter(
+                    x=pd.concat([valid_ci["date"], valid_ci["date"][::-1]]),
+                    y=pd.concat([valid_ci["upper_bound"], valid_ci["lower_bound"][::-1]]),
+                    fill="toself",
+                    fillcolor="rgba(230, 126, 34, 0.18)",
+                    line=dict(color="rgba(255,255,255,0)"),
+                    hoverinfo="skip",
+                    showlegend=True,
+                    name="95% Prediction Interval",
+                )
+            )
+
+    if not hist.empty:
+        boundary_iso = hist["date"].max().strftime("%Y-%m-%d")
+        fig.add_shape(
+            type="line",
+            x0=boundary_iso,
+            x1=boundary_iso,
+            y0=0,
+            y1=1,
+            yref="paper",
+            line=dict(color="#7f8c8d", dash="dot", width=1.6),
+        )
+        fig.add_annotation(
+            x=boundary_iso,
+            y=1.04,
+            yref="paper",
+            text="Forecast Start",
+            showarrow=False,
+            font=dict(size=11, color="#555555"),
+        )
+
+    fig.update_layout(
+        title=f"{metric_label}: Historical vs. {horizon_periods}-{period_unit.title()} {model_name} Forecast",
+        xaxis_title="Date",
+        yaxis_title=metric_label,
+        hovermode="x unified",
+        template="plotly_white",
+    )
+    return fig

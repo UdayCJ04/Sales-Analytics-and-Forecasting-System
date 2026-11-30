@@ -7,6 +7,7 @@ from src.data.generic_ingestion import (
     DatasetMapping,
     PreparationOptions,
     compute_file_hash,
+    detect_column_candidates,
     inspect_uploaded_dataset,
     prepare_standardized_dataset,
     read_uploaded_csv,
@@ -164,3 +165,87 @@ def test_dataset_isolation_unique_contexts() -> None:
     assert prep_a.file_hash != prep_b.file_hash
     assert prep_a.mapping.metric_label == "Orders"
     assert prep_b.mapping.metric_label == "Revenue"
+
+
+def test_house_prices_without_date_and_numeric_date_rejected() -> None:
+    house_df = pd.DataFrame(
+        {
+            "Maids_Room": [0, 1, 2, 0, 1, 2],
+            "Balcony": [0, 1, 0, 1, 0, 1],
+            "Location": ["CityA", "CityB", "CityA", "CityC", "CityB", "CityA"],
+            "Price": [250000.0, 310000.0, 275000.0, 410000.0, 290000.0, 330000.0],
+        }
+    )
+    cands = detect_column_candidates(house_df)
+    assert cands.date_columns == []
+    assert cands.suggested_date is None
+    # Price (continuous) must be prioritized over binary Balcony
+    assert cands.suggested_target == "Price"
+    assert "Location" in cands.categorical_columns
+
+    # Explicitly forcing Maids_Room as date must be marked Invalid
+    bad_report = inspect_uploaded_dataset(
+        house_df, DatasetMapping(date_col="Maids_Room", sales_col="Price")
+    )
+    assert bad_report.validation_state == "Invalid"
+    assert not bad_report.is_valid_structure
+
+
+def test_invalid_date_nonnumeric_constant_and_binary_targets() -> None:
+    # 1. Invalid text date column
+    bad_date_df = pd.DataFrame({"dt": ["alpha", "beta", "gamma"], "val": [10.0, 20.0, 30.0]})
+    r_bad_dt = inspect_uploaded_dataset(bad_date_df, DatasetMapping("dt", "val"))
+    assert r_bad_dt.validation_state == "Invalid"
+
+    # 2. Non-numeric target
+    bad_target_df = pd.DataFrame(
+        {"dt": ["2024-01-01", "2024-01-02", "2024-01-03"], "val": ["low", "med", "high"]}
+    )
+    r_bad_val = inspect_uploaded_dataset(bad_target_df, DatasetMapping("dt", "val"))
+    assert r_bad_val.validation_state == "Invalid"
+
+    # 3. Constant target
+    const_df = pd.DataFrame(
+        {"dt": ["2024-01-01", "2024-01-02", "2024-01-03"], "val": [50.0, 50.0, 50.0]}
+    )
+    r_const = inspect_uploaded_dataset(const_df, DatasetMapping("dt", "val"))
+    assert r_const.validation_state == "Invalid"
+    assert r_const.is_constant_target
+
+    # 4. Binary target triggers Warning (not clean Valid)
+    bin_df = pd.DataFrame(
+        {
+            "dt": pd.date_range("2024-01-01", periods=10, freq="D").strftime("%Y-%m-%d"),
+            "flag": [0, 1, 0, 1, 1, 0, 1, 0, 1, 0],
+        }
+    )
+    r_bin = inspect_uploaded_dataset(bin_df, DatasetMapping("dt", "flag"))
+    assert r_bin.validation_state == "Warning"
+    assert r_bin.is_binary_target
+    assert any("binary" in w.lower() for w in r_bin.warnings)
+
+
+def test_duplicate_date_location_vs_distinct_locations() -> None:
+    # Legitimate multiple observations across different locations -> Valid (0 duplicate keys)
+    distinct_df = pd.DataFrame(
+        {
+            "dt": ["2024-01-01", "2024-01-01", "2024-01-02", "2024-01-02"],
+            "loc": ["North", "South", "North", "South"],
+            "val": [100.0, 150.0, 110.0, 160.0],
+        }
+    )
+    r_dist = inspect_uploaded_dataset(distinct_df, DatasetMapping("dt", "val", store_col="loc"))
+    assert r_dist.duplicate_key_rows == 0
+    assert r_dist.multi_obs_same_date_distinct_keys == 2
+
+    # True duplicate (date, location) combination -> Warning
+    dup_loc_df = pd.DataFrame(
+        {
+            "dt": ["2024-01-01", "2024-01-01", "2024-01-02"],
+            "loc": ["North", "North", "South"],
+            "val": [100.0, 50.0, 160.0],
+        }
+    )
+    r_dup = inspect_uploaded_dataset(dup_loc_df, DatasetMapping("dt", "val", store_col="loc"))
+    assert r_dup.duplicate_key_rows == 1
+    assert r_dup.validation_state == "Warning"
