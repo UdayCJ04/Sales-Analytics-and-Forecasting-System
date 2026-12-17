@@ -17,7 +17,7 @@
   * **UI/UX & Configuration:** Added [config.toml](../.streamlit/config.toml), replaced deprecated `use_container_width` calls, added active mode/dataset sidebar indicators, and added [formatting.py](../src/utils/formatting.py) for non-clipped KPI cards (`K`/`M`/`B` + exact tooltips).
   * **Advanced Business Analytics:** Added growth (`abs`/`pct`, zero-denominator safe), latest vs. historical mean, trend direction, rolling std volatility, period-over-period table, YoY comparisons, lowest/highest category & location insights, and Top-N dimension trend plots.
   * **Forecast Reliability & Diagnostics:** Added out-of-fold `validation_predictions_df`, residual summary metrics, actual-vs-predicted & residual distribution/time plots, 3-tier `ReliabilityAssessment`, explicit prediction interval invariant checks (`lower <= pred <= upper`), and clear model selection caveats.
-  * **Performance & Security:** Added 100 MB upload guard (`MAX_UPLOAD_BYTES`) and `@st.cache_data(ttl="30m", max_entries=20)` keyed on `(file_hash, mapping, options, horizon, primary_metric)`.
+  * **Performance & Security:** Added upload size guard (`MAX_UPLOAD_BYTES`, raised to 300 MB) and `@st.cache_data(ttl="30m", max_entries=20)` keyed on `(file_hash, mapping, options, horizon, primary_metric)`.
   * **Documentation:** Updated [README.md](../README.md), [PROJECT_ARCHITECTURE.md](PROJECT_ARCHITECTURE.md), and [milestone-3.md](learning-notes/milestone-3.md).
 * **Dual Light/Dark Theme Implementation (`a4b06ec`):**
   * Configured paired `[theme.light]` and `[theme.dark]` main and sidebar palettes in [config.toml](../.streamlit/config.toml) so Streamlit's native appearance toggle works cleanly across both themes.
@@ -31,7 +31,7 @@
 * [formatting.py](../src/utils/formatting.py) (created)
 * [test_formatting.py](../tests/test_formatting.py) (created)
 * [milestone-3.md](learning-notes/milestone-3.md) (created)
-* [generic_ingestion.py](../src/data/generic_ingestion.py) (modified — 100 MB upload cap)
+* [generic_ingestion.py](../src/data/generic_ingestion.py) (modified — `MAX_UPLOAD_BYTES` upload cap, currently 300 MB)
 * [generic_analytics.py](../src/analysis/generic_analytics.py) (modified — growth, YoY, rolling std, dimension trends, enhanced insights)
 * [validation.py](../src/forecasting/validation.py) (modified — `ReliabilityAssessment`)
 * [forecast_engine.py](../src/forecasting/forecast_engine.py) (modified — out-of-fold validation predictions, residual diagnostics, interval bound checks)

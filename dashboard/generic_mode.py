@@ -19,6 +19,7 @@ from src.analysis.generic_analytics import (
     compute_growth_and_trend_metrics,
 )
 from src.data.generic_ingestion import (
+    MAX_UPLOAD_BYTES,
     DatasetMapping,
     PreparationOptions,
     PreparedDataset,
@@ -729,11 +730,12 @@ def render_generic_upload_mode() -> None:
 
     state = init_generic_session_state()
 
+    max_upload_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
     uploaded = st.file_uploader(
         "Choose a CSV file",
         type=["csv"],
         key="generic_csv_uploader",
-        help="Your file is processed strictly in session memory (up to 100 MB).",
+        help=f"Your file is processed strictly in session memory (up to {max_upload_mb} MB).",
     )
 
     if uploaded is None:

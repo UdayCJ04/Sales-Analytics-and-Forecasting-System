@@ -274,7 +274,8 @@ def test_large_csv_ingestion_and_oversized_rejection(monkeypatch: pytest.MonkeyP
     assert len(prep.detail_df) == 10_000
     assert len(prep.series_df) == 1000
 
-    # Oversized upload guard
+    # Oversized upload guard (default 300 MB limit)
+    assert gi.MAX_UPLOAD_BYTES == 300 * 1024 * 1024
     monkeypatch.setattr(gi, "MAX_UPLOAD_BYTES", 50)
     with pytest.raises(ValueError, match="limit"):
         read_uploaded_csv(b"date,sales\n" + b"2024-01-01,10\n" * 10, "too_big.csv")

@@ -112,7 +112,7 @@ The Kaggle pipeline operates on `3,000,888` historical rows (`2013-01-01` to `20
 
 ## 7. Generic CSV Workflow (`Upload Your CSV`)
 
-1. **Upload & Preview:** Upload a `.csv` file (up to 100 MB, stored strictly in session memory).
+1. **Upload & Preview:** Upload a `.csv` file (up to 300 MB, stored strictly in session memory).
 2. **Column Mapping:** Choose from validated calendar Date columns, prioritized numeric Target columns, optional Category/Location columns, and a custom metric label.
 3. **Validation & Preparation:** Inspect missing/invalid values, duplicates, frequency (`Daily`, `Weekly`, `Monthly`, `Sub-daily`, `Irregular`), and missing periods; choose explicit strategies (defaulting missing periods to **Leave gaps as-is**).
 4. **Analytics:** Explore Trends, Rolling Volatility, Seasonality/YoY, Categories, and Locations.
@@ -169,7 +169,7 @@ Place the Kaggle *Store Sales* CSV files (`train.csv`, `test.csv`, `stores.csv`,
 ## 10. Streamlit Community Cloud Deployment Notes
 
 * **Entrypoint:** `dashboard/app.py`
-* **Configuration:** [.streamlit/config.toml](.streamlit/config.toml) sets upload limits (`100 MB`), paired Light and Dark themes (`[theme.light]` and `[theme.dark]`, paired with adaptive Plotly chart styling across both themes), and disables telemetry.
+* **Configuration:** [.streamlit/config.toml](.streamlit/config.toml) sets upload limits (`300 MB`), paired Light and Dark themes (`[theme.light]` and `[theme.dark]`, paired with adaptive Plotly chart styling across both themes), and disables telemetry.
 * **Cloud-Ready Out of the Box:** Large Kaggle datasets (`data/raw/*.csv`, `data/processed/`, `models/*.joblib`, and `reports/`) remain excluded from Git via [.gitignore](.gitignore). The deployed Streamlit app launches directly into the self-service CSV upload, analytics, and forecasting workspace with zero external data dependencies.
 
 ---

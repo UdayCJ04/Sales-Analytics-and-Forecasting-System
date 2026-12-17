@@ -13,6 +13,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from dashboard.generic_mode import STATE_KEY, render_generic_upload_mode
+from src.data.generic_ingestion import MAX_UPLOAD_BYTES
 
 
 st.set_page_config(
@@ -40,9 +41,10 @@ def _render_sidebar() -> None:
             st.caption(f"**Metric:** `{prepared.mapping.metric_label}`")
 
         st.markdown("---")
+        max_upload_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
         st.header("Workflow")
         st.markdown(
-            "1. **Upload & Preview** CSV (up to 100 MB)\n"
+            f"1. **Upload & Preview** CSV (up to {max_upload_mb} MB)\n"
             "2. **Map Columns** (Date, Target, optional Category/Location)\n"
             "3. **Validate & Prepare** missing/duplicate handling\n"
             "4. **Explore Analytics** (Trends, Volatility, Seasonality, Breakdowns)\n"

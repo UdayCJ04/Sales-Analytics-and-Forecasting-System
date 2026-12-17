@@ -20,7 +20,7 @@ DuplicateStrategy = Literal["sum", "mean", "keep_first"]
 MissingPeriodStrategy = Literal["leave_gaps", "fill_zero", "forward_fill", "linear_interpolate"]
 
 MIN_RECOMMENDED_OBSERVATIONS = 8
-MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB safety cap for interactive in-memory uploads
+MAX_UPLOAD_BYTES = 300 * 1024 * 1024  # 300 MB safety cap for interactive in-memory uploads
 _PURE_NUMERIC_RE = re.compile(r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$")
 _DATE_HINT_RE = re.compile(r"[-/.:]|[A-Za-z]{3}")
 
@@ -135,8 +135,13 @@ def read_uploaded_csv(file_bytes: bytes, filename: str = "uploaded.csv") -> tupl
         raise ValueError(f"Uploaded file '{filename}' is empty.")
     if len(file_bytes) > MAX_UPLOAD_BYTES:
         size_mb = len(file_bytes) / (1024 * 1024)
+        limit_label = (
+            f"{MAX_UPLOAD_BYTES / (1024 * 1024):.0f} MB"
+            if MAX_UPLOAD_BYTES >= 1024 * 1024
+            else f"{MAX_UPLOAD_BYTES:,} bytes"
+        )
         raise ValueError(
-            f"Uploaded file '{filename}' ({size_mb:.1f} MB) exceeds the 100 MB interactive limit."
+            f"Uploaded file '{filename}' ({size_mb:.1f} MB) exceeds the {limit_label} interactive limit."
         )
 
     last_exc: Exception | None = None
